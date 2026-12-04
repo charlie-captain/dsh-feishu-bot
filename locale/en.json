@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Feishu bot",
+    "description": "Connect a Feishu or Lark app through WebSocket, select DSH conversations, create conversations in allowed working directories, and receive task completion results. Reply to a notification to continue its conversation. Bot commands and replies currently use Chinese."
+  }
+}

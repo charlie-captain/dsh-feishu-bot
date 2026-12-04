@@ -1,0 +1,16 @@
+node_modules/
+.npm-cache/
+.install-cache/
+*.tgz
+.env
+.env.*
+.learnings/
+.DS_Store
+
+# 本地工作快照、备份与评审产物，不属于源码
+.first-batch-*/
+.first-batch-review.diff
+.task-baseline/
+.permission-cleanup-backup/
+.menu-latency-backup-*/
+.tmp-*/
