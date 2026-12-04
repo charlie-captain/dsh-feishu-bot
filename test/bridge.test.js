@@ -2762,3 +2762,150 @@ test('task and queue card callbacks invoke native controls once and retain their
   assert.ok(tableValues(f.domain.table('inbox')).filter(item => item.control).every(item => item.control.done))
 })
 
+
+test('quiet hours delay only completion pushes and resume at the window end', async t => {
+  const f = await fixture(t)
+  const personal = { chatId: 'oc_personal', userId: 'ou_owner', chatType: 'p2p' }
+  await f.send('/dsh use 1')
+  await f.send('/dsh notify quiet 22:00-08:00')
+  assert.deepEqual(f.bridge.binding(personal).quiet, { start: 1320, end: 480 })
+  assert.match(f.sent.at(-1).text, /22:00–08:00/, 'the confirmation reply itself is never held back')
+  // Move the injected clock to 23:30 local, inside the window.
+  f.advance(new Date(2026, 0, 5, 23, 30).getTime() - f.now())
+  const before = f.sent.length
+  await f.bridge.completed({ sessionId: 'session-alpha', cwd: f.project, seq: 400, turn: 1, reason: 'completed', text: '夜间完成' })
+  await f.bridge.drain()
+  assert.equal(f.sent.length, before, 'the completion push waits for the window to end')
+  const held = tableValues(f.domain.table('outbox')).find(record => record.notification && record.status === 'pending')
+  assert.ok(held, 'the notification stays durable while it waits')
+  assert.equal(held.nextAt, new Date(2026, 0, 6, 8, 0).getTime())
+  // A plain reply is still delivered during the window.
+  await f.send('/dsh status')
+  assert.ok(f.sent.length > before, 'replies and status keep flowing inside quiet hours')
+  f.advance(held.nextAt - f.now())
+  await f.bridge.drain()
+  assert.ok(f.sent.some(record => record.notification && /夜间完成/.test(record.text)), 'the held push is delivered at the window end')
+  await f.send('/dsh notify quiet off')
+  assert.equal(f.bridge.binding(personal).quiet, undefined)
+})
+
+test('/dsh notify quiet rejects malformed windows with a friendly hint', async t => {
+  const f = await fixture(t)
+  for (const argument of ['25:00-08:00', '22:00', '22:00--08:00']) {
+    await f.send(`/dsh notify quiet ${argument}`)
+    assert.match(f.sent.at(-1).text, /静默时段格式应为/)
+  }
+})
+
+test('/dsh results lists recent completions and opens the exact record', async t => {
+  const f = await fixture(t)
+  await f.send('/dsh sessions')
+  await f.send('/dsh use 1')
+  await f.bridge.completed({ sessionId: 'session-alpha', cwd: f.project, seq: 500, turn: 1, reason: 'completed', text: '第一条完整回答' })
+  await f.bridge.drain()
+  f.advance(1000)
+  await f.bridge.completed({ sessionId: 'session-alpha', cwd: f.project, seq: 501, turn: 2, reason: 'error', text: '第二次失败' })
+  await f.bridge.drain()
+  await f.send('/dsh results')
+  const panel = f.sent.at(-1)
+  assert.match(panel.text, /最近完成结果/)
+  assert.match(panel.text, /第 2 轮 · 任务出错/)
+  const olderId = tableValues(f.domain.table('completions')).find(row => row.text === '第一条完整回答').id
+  const older = cardEvent(f, panel, action => action.name === 'result' && action.argument === olderId, 'open-older')
+  await f.bridge.acceptCard(older)
+  await f.bridge.drain()
+  assert.match(f.sent.at(-1).text, /第一条完整回答/)
+  assert.equal(f.prompts.length, 0, 'viewing a result never submits model work')
+})
+
+test('/dsh diagnostics reports masked, copyable state and the last connection failure', async t => {
+  const f = await fixture(t)
+  f.transport.failure = () => ({ stage: 'websocket', code: 'start-failed', at: Date.UTC(2026, 0, 5, 1, 2, 3) })
+  await f.send('/dsh sessions')
+  await f.send('/dsh use 1')
+  await f.send('/dsh diagnostics')
+  const text = f.sent.at(-1).text
+  assert.match(text, /DSH 飞书助手诊断/)
+  assert.match(text, /websocket\/start-failed/)
+  assert.match(text, /2026-01-05T01:02:03\.000Z/)
+  assert.match(text, /本信息不含密钥或令牌/)
+  assert.match(text, /oc_per…onal/, 'chat ids are masked for safe pasting')
+  assert.ok(!/secret/i.test(text))
+  f.transport.failure = () => undefined
+  await f.send('/dsh diagnostics')
+  assert.match(f.sent.at(-1).text, /近期无失败/)
+})
+
+test('session control commands route through the bridge with scoped buttons and no model work', async t => {
+  const f = await fixture(t)
+  const selections = []
+  const agent = { model: { current: () => ({ provider: 'deepseek', model: 'deepseek-chat', reasoningEffort: 'low' }) } }
+  f.ctx.agents = { get: sessionId => sessionId === 'session-alpha' ? agent : undefined }
+  f.ctx.sessionController.modelCatalog = async () => ({
+    default: { provider: 'deepseek', model: 'deepseek-chat', reasoningEffort: 'low' },
+    routableProviders: ['deepseek'],
+    groups: [{ id: 'deepseek', name: 'DeepSeek', models: [{ id: 'deepseek-chat', name: 'DeepSeek Chat', reasoning: { efforts: [{ id: 'low', name: '低' }, { id: 'high', name: '高' }], defaultEffort: 'low' } }] }],
+    failures: [{ id: 'broken', name: 'Broken', message: 'ECONNREFUSED sk-secret-value' }],
+  })
+  f.ctx.sessionController.resolveAgent = async sessionId => ({ agent: { session: { sessionId } } })
+  f.ctx.sessionController.selectModel = async request => {
+    selections.push(request)
+    return { selected: { provider: request.provider, model: request.model, ...(request.reasoningEffort ? { reasoningEffort: request.reasoningEffort } : {}) } }
+  }
+  f.ctx.agentPresets = { list: async () => [{ id: 'fast', name: '快速' }, { id: 'broken', name: '坏的', broken: '预设缺少模型' }] }
+  f.ctx.planMode = { get: () => ({ active: false }), set: () => 'committed' }
+  f.ctx.commands = { find: () => ({ name: 'compact' }), execute: async () => ({ commandId: 'compact-1', result: { kind: 'success', text: '上下文已压缩' } }) }
+  await f.send('/dsh sessions')
+  await f.send('/dsh use 1')
+
+  await f.send('/dsh model')
+  const panel = f.sent.at(-1)
+  assert.match(panel.text, /DeepSeek Chat/)
+  assert.doesNotMatch(panel.text, /ECONNREFUSED|sk-secret-value/, 'catalog failures are summarised, never echoed with credentials')
+  const modelButton = cardEvent(f, panel, action => action.name === 'model' && action.sessionId === 'session-alpha', 'pick-model')
+  const modelEntry = Object.entries(panel.actions).find(([, action]) => action.name === 'model')
+  assert.ok(modelEntry, 'the model panel exposes a model button')
+  assert.equal(modelEntry[1].sessionId, 'session-alpha')
+  assert.equal(modelEntry[1].page, undefined)
+  assert.ok(modelButton)
+
+  await f.send('/dsh model deepseek deepseek-chat')
+  assert.deepEqual(selections.at(-1), { sessionId: 'session-alpha', provider: 'deepseek', model: 'deepseek-chat', reasoningEffort: 'low' })
+  await f.send('/dsh effort high')
+  assert.deepEqual(selections.at(-1), { sessionId: 'session-alpha', provider: 'deepseek', model: 'deepseek-chat', reasoningEffort: 'high' })
+  await f.send('/dsh effort auto')
+  assert.deepEqual(selections.at(-1), { sessionId: 'session-alpha', provider: 'deepseek', model: 'deepseek-chat' })
+
+  await f.send('/dsh preset fast')
+  assert.equal(f.bridge.binding({ chatId: 'oc_personal', userId: 'ou_owner', chatType: 'p2p' }).newPreset, 'fast')
+  await f.send('/dsh dirs')
+  await f.send('/dsh new 1')
+  assert.equal(f.ctx.sessionController && f.sent.at(-1).text.includes('预设：fast'), true)
+  const created = f.sent.at(-1)
+  assert.match(created.text, /预设：fast/)
+
+  await f.send('/dsh plan on')
+  assert.match(f.sent.at(-1).text, /计划模式已开启/)
+  await f.send('/dsh compact')
+  assert.match(f.sent.at(-1).text, /上下文已压缩/)
+  assert.match(f.sent.at(-1).text, /不会产生模型回复/)
+  assert.equal(f.prompts.length, 0, 'control commands never submit model work')
+})
+
+test('the selected preset reaches session creation and survives an empty selection', async t => {
+  const f = await fixture(t)
+  f.ctx.agentPresets = { list: async () => [{ id: 'fast', name: '快速' }] }
+  await f.send('/dsh sessions')
+  await f.send('/dsh use 1')
+  await f.send('/dsh preset fast')
+  await f.send('/dsh dirs')
+  await f.send('/dsh new 1')
+  const requests = f.domain.table('inbox') && f.sent.length
+  assert.ok(requests > 0)
+  assert.match(f.sent.at(-1).text, /预设：fast/)
+  await f.send('/dsh preset default')
+  assert.equal(f.bridge.binding({ chatId: 'oc_personal', userId: 'ou_owner', chatType: 'p2p' }).newPreset, '')
+  await f.send('/dsh dirs')
+  await f.send('/dsh new 2')
+  assert.doesNotMatch(f.sent.at(-1).text, /预设：/)
+})

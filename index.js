@@ -9,6 +9,9 @@
  */
 import Schema from '@deepseek-ai/schemastery'
 import { homedir } from 'node:os'
+import { createRequire } from 'node:module'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { isAbsolute } from 'node:path'
 import { bridgeDomain } from './lib/storage.js'
 import { projectionDefinition, userMessageAt } from './lib/projection.js'
@@ -24,7 +27,7 @@ export const name = 'feishu-bot'
 export const inject = ['credentials', 'storageDomain', 'sessionProjections', 'sessionController', 'sessionQuery', 'workingDirectory']
 
 /** Mount the settings page even while the bot is disabled; the runtime waits for a valid config. */
-export const optional = ['webServer', 'connection', 'connection.authentication', 'configEditor', 'workspaceRegistry', 'userQuestions', 'permissionPresets', 'sessions', 'attachments', 'fileUploads', 'agents']
+export const optional = ['webServer', 'connection', 'connection.authentication', 'configEditor', 'workspaceRegistry', 'userQuestions', 'permissionPresets', 'sessions', 'attachments', 'fileUploads', 'agents', 'commands', 'planMode', 'agentPresets']
 
 export const Config = Schema.object({
   enabled: Schema.boolean().default(false).description('接入飞书后开启；未填 App ID 或缺少 App Secret 时保持关闭，设置页会提示缺什么。'),
@@ -46,6 +49,29 @@ export const Config = Schema.object({
 })
 
 const SECRET_REF = /^[A-Za-z_][A-Za-z0-9_]*$/
+
+/** Display-only versions for /dsh diagnostics; never used for behavior. */
+function versionInfo() {
+  const require = createRequire(import.meta.url)
+  const read = file => {
+    try { return JSON.parse(readFileSync(file, 'utf8')).version } catch { return undefined }
+  }
+  // The DSH package does not export package.json, so walk up from its entry point.
+  const nearest = entry => {
+    let directory = dirname(entry)
+    for (let depth = 0; depth < 4; depth += 1) {
+      const version = read(join(directory, 'package.json'))
+      if (version) return version
+      directory = dirname(directory)
+    }
+    return undefined
+  }
+  let dsh
+  try { dsh = nearest(require.resolve('@deepseek-ai/dsh')) } catch { dsh = undefined }
+  let plugin
+  try { plugin = read(require.resolve('./package.json')) } catch { plugin = undefined }
+  return { plugin: plugin ?? '0.0.0', dsh }
+}
 
 const ready = config => Boolean(config.enabled) && /^cli_[0-9a-f]{16}$/i.test(config.appId) && SECRET_REF.test(config.appSecretRef)
 
@@ -138,19 +164,26 @@ async function start(ctx, config) {
         return total
       } catch { return 0 }
     }
+    const failure = transport?.failure?.()
     return {
       connected: transport?.status() === 'connected',
+      connectionFailure: failure,
       subscriptions: running ? 1 : 0,
       bindings: bindingCount,
       pendingMessages: pending('inbox', 'pending'),
       pendingNotifications: pending('outbox', 'pending'),
-      lastError,
+      lastError: failure
+        ? (failure.stage === 'credentials' ? '飞书连接缺少 App Secret，正在等待凭据。' : `飞书连接失败（${failure.code}），正在自动重试。`)
+        : lastError,
       observed,
     }
   }
 
+  const versions = versionInfo()
   const bridgeEnv = {
     config,
+    version: () => versions.plugin,
+    dshVersion: () => versions.dsh || '未知',
     credentials: ctx.credentials,
     logger: ctx.logger,
     setup,
@@ -271,7 +304,7 @@ async function start(ctx, config) {
     projection = await ctx.sessionProjections.register(projectionDefinition)
     if (stopped) return
     transport = new FeishuTransport(config, ctx.credentials, ctx.logger)
-    bridge = new FeishuBridge(ctx, config, domain, transport, Date.now, projection)
+    bridge = new FeishuBridge(ctx, config, domain, transport, Date.now, projection, bridgeEnv)
     bridge.interactions.install(ctx)
     ctx.on('agent/inbox/claimed', ({ agent, message, turn }) => {
       if (running && message.source?.kind === 'user') {

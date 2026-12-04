@@ -24,7 +24,6 @@
     "cordis.patch.yml",
     "locale",
     "icon.svg",
-    ".learnings",
     "README.md",
     "LICENSE"
   ],
@@ -43,7 +42,7 @@
   },
   "scripts": {
     "test": "node --test test/*.test.js",
-    "check": "node --check index.js && node --check client.js && node --check lib/bridge.js && node --check lib/transport.js && node --check lib/security.js && node --check lib/storage.js && node --check lib/projection.js && node --check lib/setup.js && node --check lib/settings.js && node --check lib/directories.js && node --check lib/menu.js && node --check lib/cards.js && node --check lib/interactions.js && node --check lib/permissions.js && node --check lib/config-state.js && node --check lib/output.js && node --check lib/control.js && node --check lib/media.js && node --check lib/results.js"
+    "check": "node --check index.js && node --check client.js && node --check lib/bridge.js && node --check lib/transport.js && node --check lib/security.js && node --check lib/storage.js && node --check lib/projection.js && node --check lib/setup.js && node --check lib/settings.js && node --check lib/directories.js && node --check lib/menu.js && node --check lib/cards.js && node --check lib/interactions.js && node --check lib/permissions.js && node --check lib/config-state.js && node --check lib/output.js && node --check lib/control.js && node --check lib/media.js && node --check lib/results.js && node --check lib/quiet.js && node --check lib/session-control.js"
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "~3.19.0",
