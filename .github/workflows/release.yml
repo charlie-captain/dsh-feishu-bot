@@ -1,0 +1,109 @@
+name: Release package
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to package (for example, v0.2.2)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-package-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - name: Check out the release tag
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Check source and run tests
+        run: |
+          npm run check
+          npm test
+
+      - name: Pack and validate the release archive
+        shell: bash
+        run: |
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP" --json > "$RUNNER_TEMP/pack.json"
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { createHash } from 'node:crypto';
+          import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+          import { join } from 'node:path';
+          const manifest = JSON.parse(readFileSync('package.json', 'utf8'));
+          assert.equal(process.env.RELEASE_TAG, `v${manifest.version}`, 'Tag must match package version');
+          const [pack] = JSON.parse(readFileSync(join(process.env.RUNNER_TEMP, 'pack.json'), 'utf8'));
+          assert.match(pack.filename, /^[A-Za-z0-9][A-Za-z0-9._-]*\.tgz$/);
+          const paths = new Set(pack.files.map(file => file.path));
+          for (const path of ['package.json', 'index.js', 'client.js', 'cordis.patch.yml', 'icon.svg', 'locale/en.json', 'locale/zh.json', 'README.md', 'LICENSE']) {
+            assert(paths.has(path), `Required file missing: ${path}`);
+          }
+          for (const path of paths) {
+            assert(!path.split('/').some(part => part === '..' || part === '.git' || part === 'node_modules' || part === '.npmrc' || part === '.env' || part.startsWith('.env.')), `Unexpected file: ${path}`);
+          }
+          const archive = join(process.env.RUNNER_TEMP, pack.filename);
+          const checksumFile = join(process.env.RUNNER_TEMP, 'SHA256SUMS.txt');
+          const sha256 = createHash('sha256').update(readFileSync(archive)).digest('hex');
+          writeFileSync(checksumFile, `${sha256}  ${pack.filename}\n`);
+          appendFileSync(process.env.GITHUB_ENV, `PACK_FILE=${archive}\nCHECKSUM_FILE=${checksumFile}\n`);
+          console.log(JSON.stringify({ filename: pack.filename, files: pack.files.length, sha256 }));
+          NODE
+
+      - name: Verify an isolated installation
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+          import { createRequire } from 'node:module';
+          import { join } from 'node:path';
+          import { spawnSync } from 'node:child_process';
+          import { pathToFileURL } from 'node:url';
+          const fixture = join(process.env.RUNNER_TEMP, 'release-install-check');
+          mkdirSync(fixture, { recursive: true });
+          const fixtureManifest = join(fixture, 'package.json');
+          writeFileSync(fixtureManifest, JSON.stringify({ name: 'release-install-check', private: true, type: 'module' }));
+          const result = spawnSync('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--package-lock=false', process.env.PACK_FILE], { cwd: fixture, stdio: 'inherit' });
+          assert.equal(result.status, 0, 'Packed installation failed');
+          const manifest = JSON.parse(readFileSync('package.json', 'utf8'));
+          const require = createRequire(pathToFileURL(fixtureManifest));
+          const entry = require.resolve(manifest.name);
+          assert(entry.startsWith(fixture + '/'), 'Import must resolve inside the fixture');
+          const plugin = await import(pathToFileURL(entry));
+          assert.equal(typeof plugin.apply, 'function');
+          assert(plugin.Config, 'Plugin schema missing');
+          assert.equal(require(`${manifest.name}/package.json`).version, manifest.version);
+          console.log('Isolated package installation and Host import passed.');
+          NODE
+
+      - name: Upload package and checksum to the existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY"
+          gh release upload "$RELEASE_TAG" "$PACK_FILE" "$CHECKSUM_FILE" --repo "$GITHUB_REPOSITORY"
