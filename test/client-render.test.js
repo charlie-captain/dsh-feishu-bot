@@ -3,12 +3,14 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import React from 'react'
 import { act, create } from 'react-test-renderer'
+import { DEFAULT_MENU_COMMANDS, MENU_GROUPS, MENU_OPTIONS, MENU_NODE_LIMIT } from '../lib/menu.js'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 const base = 'http://localhost:3080/'
 const snapshot = config => ({
   config: structuredClone(config),
+  menu: { groups: MENU_GROUPS, options: MENU_OPTIONS, defaultCommands: DEFAULT_MENU_COMMANDS, maxNodes: MENU_NODE_LIMIT },
   readiness: { configured: Boolean(config.appId), secretSet: Boolean(config.appId), connected: false, bindings: 0, subscriptions: 0, pendingMessages: 0, pendingNotifications: 0 },
   project: { path: '/projects/current' }, setup: { state: 'idle' },
 })
@@ -20,11 +22,13 @@ async function mount(t, options = {}) {
   let now = Date.now()
   let nextTimer = 0
   const intervals = new Map()
+  const delays = new Map()
+  const clipboard = []
   const requests = []
   const config = {
     appId: '', domain: 'feishu', enabled: false,
     allowedOpenIds: [], allowedChatIds: [], workspaceRoots: [],
-    includeResult: true, notifyFailures: true, defaultNotify: 'watched',
+    includeResult: true, includeArtifacts: false, notifyFailures: true, defaultNotify: 'watched',
     ...options.config,
   }
   const fetch = async (url, init) => {
@@ -42,12 +46,15 @@ async function mount(t, options = {}) {
       value = { saved: true }
     }
     else if (name === 'test') value = options.probe ?? { ok: true, activated: true }
+    else if (name === 'logs') value = { available: true, capacity: 500, entries: [] }
     else throw new Error(`Unexpected client request: ${name}`)
     return Response.json({ ok: true, value })
   }
-  new Function('window', 'document', 'fetch', 'setInterval', 'clearInterval', 'Date', 'setTimeout', source)(
+  new Function('window', 'document', 'fetch', 'setInterval', 'clearInterval', 'Date', 'setTimeout', 'navigator', source)(
     { __ModuleLoader__: { load: value => { definition = value } } }, { baseURI: base }, fetch,
-    fn => { intervals.set(++nextTimer, fn); return nextTimer }, id => intervals.delete(id), { now: () => now }, fn => { queueMicrotask(fn); return 0 },
+    (fn, delay) => { intervals.set(++nextTimer, fn); delays.set(nextTimer, delay); return nextTimer }, id => { intervals.delete(id); delays.delete(id) },
+    { now: () => now }, fn => { queueMicrotask(fn); return 0 },
+    { clipboard: { writeText: async value => { if (options.copyFails) throw new Error('clipboard denied'); clipboard.push(value) } } },
   )
   const module = definition.factory(name => { assert.equal(name, 'react'); return React })
   const registrations = []
@@ -67,7 +74,7 @@ async function mount(t, options = {}) {
   const props = { base, ...(options.noFactory ? {} : { renderFactorySlot }) }
   module.apply({
     slots: { inject: (_name, run) => run(), register: (slot, component) => { registrations.push({ slot, component }) } },
-    inject: (_names, run) => run({ effect: fn => fn(), get: () => ({ getSnapshot: () => ({ active: 'zh' }), subscribe: () => () => {} }) }),
+    inject: (_names, run) => run({ effect: fn => fn(), get: () => ({ getSnapshot: () => ({ active: options.locale ?? 'zh' }), subscribe: () => () => {} }) }),
     get: name => {
       if (name === 'workspaces') return { list: { getSnapshot: () => ({ items: workspaceItems }) } }
       assert.equal(name, 'layout'); return { selectPanel: id => navigation.push(id) }
@@ -81,7 +88,8 @@ async function mount(t, options = {}) {
     assert.equal(intervals.size, 0, 'unmount must dispose every QR polling timer')
   })
   return {
-    get root() { return renderer.root }, requests, config, intervals, navigation, workspaceItems,
+    get root() { return renderer.root }, requests, config, intervals, clipboard, navigation, workspaceItems,
+    get scanIntervals() { return new Map([...intervals].filter(([id]) => delays.get(id) === 2000)) },
     get picker() { return factoryCalls.at(-1) },
     get pickerMounted() { return factoryMounted },
     async navigateAwayAndBack() {
@@ -106,6 +114,102 @@ const field = (app, label) => {
 const change = (node, value) => act(async () => { node.props.onChange({ target: { value } }) })
 const click = node => act(async () => { await node.props.onClick() })
 
+const logSnapshot = entries => ({ available: true, capacity: 500, entries })
+const logEntry = (id, level, message) => ({ id, level, message, time: 1700000000000 + id * 1000 })
+
+test('the bottom log panel filters and copies visible entries without changing settings', async t => {
+  const app = await mount(t, { routes: { logs: () => logSnapshot([
+    logEntry(1, 'info', '连接成功'), logEntry(2, 'warn', '正在重新连接'), logEntry(3, 'error', '消息发送失败'),
+  ]) } })
+  const log = app.root.findByProps({ role: 'log' })
+  assert.ok(text(log).indexOf('消息发送失败') < text(log).indexOf('连接成功'), 'newest first')
+  await change(field(app, '日志级别'), 'warn')
+  assert.match(text(log), /正在重新连接/)
+  assert.doesNotMatch(text(log), /连接成功|消息发送失败/)
+  await click(button(app, '复制日志'))
+  assert.match(app.clipboard[0], /WARN 正在重新连接/)
+  assert.doesNotMatch(app.clipboard[0], /连接成功|消息发送失败/)
+  await change(field(app, '搜索日志'), 'absent')
+  assert.ok(text(app.root).includes('没有匹配的日志'))
+  assert.equal(button(app, '复制日志').props.disabled, true)
+  await click(button(app, '重置筛选'))
+  await change(field(app, '搜索日志'), '发送')
+  assert.match(text(log), /消息发送失败/)
+  assert.doesNotMatch(text(log), /连接成功/)
+  assert.equal(app.requests.filter(request => request.name === 'save').length, 0)
+})
+
+test('log polling pauses, permits manual refresh while paused and stops when leaving', async t => {
+  let count = 0
+  const app = await mount(t, { routes: { logs: () => logSnapshot([logEntry(++count, 'info', `event ${count}`)]) } })
+  assert.equal(count, 1)
+  await app.poll(3000)
+  assert.equal(count, 2)
+  await click(button(app, '暂停'))
+  await app.poll(3000)
+  assert.equal(count, 2)
+  assert.equal(app.intervals.size, 0)
+  await click(button(app, '刷新日志'))
+  assert.equal(count, 3)
+  assert.ok(button(app, '继续刷新'))
+  await click(button(app, '继续刷新'))
+  assert.equal(count, 4)
+  await app.navigateAwayAndBack()
+  assert.equal(count, 5)
+  assert.equal(app.intervals.size, 1)
+})
+
+test('a failed log refresh keeps prior entries and can recover without blocking settings', async t => {
+  let fail = false
+  const app = await mount(t, { routes: { logs: () => {
+    if (fail) throw new Error('network unavailable')
+    return logSnapshot([logEntry(1, 'info', 'retained event')])
+  } } })
+  fail = true
+  await app.poll(3000)
+  assert.ok(text(app.root).includes('日志读取失败'))
+  assert.match(text(app.root.findByProps({ role: 'log' })), /retained event/)
+  assert.equal(button(app, '保存设置').props.disabled, false)
+  fail = false
+  await click(button(app, '刷新日志'))
+  assert.ok(!text(app.root).includes('日志读取失败'))
+})
+
+test('clipboard failures offer a readable fallback and empty logs disable copying', async t => {
+  const empty = await mount(t)
+  assert.ok(text(empty.root).includes('暂无日志'))
+  assert.equal(button(empty, '复制日志').props.disabled, true)
+  const app = await mount(t, { copyFails: true, routes: { logs: () => logSnapshot([logEntry(1, 'info', 'event')]) } })
+  await click(button(app, '复制日志'))
+  assert.ok(text(app.root).includes('复制失败，请选中日志后手动复制'))
+  await app.poll(3000)
+  assert.ok(text(app.root).includes('复制失败，请选中日志后手动复制'), 'background polling must preserve the fallback')
+})
+
+test('initial settings failure still leaves the independent log panel available', async t => {
+  const app = await mount(t, { routes: {
+    describe: () => { throw new Error('settings unavailable') },
+    logs: () => logSnapshot([logEntry(1, 'error', 'diagnostic event')]),
+  } })
+  assert.match(text(app.root.findByProps({ role: 'log' })), /diagnostic event/)
+  assert.ok(button(app, '刷新日志'))
+})
+
+test('initial log failure and a paused first read are never presented as an empty result', async t => {
+  const failed = await mount(t, { routes: { logs: () => { throw new Error('first read failed') } } })
+  assert.ok(text(failed.root).includes('日志读取失败，请点击刷新重试'))
+  assert.ok(text(failed.root).includes('尚未读取到日志'))
+  assert.ok(!text(failed.root).includes('暂无日志'))
+  let finish
+  const gate = new Promise(resolve => { finish = resolve })
+  const app = await mount(t, { routes: { logs: async () => { await gate; return logSnapshot([logEntry(1, 'info', 'late event')]) } } })
+  await click(button(app, '暂停'))
+  assert.ok(text(app.root).includes('尚未读取到日志'))
+  assert.ok(!text(app.root).includes('暂无日志'))
+  await act(async () => { finish() })
+  assert.ok(!text(app.root).includes('late event'), 'paused read ignores in-flight results')
+})
+
 test('new-chat notices fall back to all and keep explicitly saved scopes', async t => {
   for (const saved of [undefined, 'all', 'watched', 'off']) {
     const app = await mount(t, { config: { defaultNotify: saved } })
@@ -117,7 +221,7 @@ test('new-chat notices fall back to all and keep explicitly saved scopes', async
 
 test('first successful describe renders the complete settings form without an effect initialization gap', async t => {
   const app = await mount(t)
-  assert.equal(app.root.findAllByType('section').length, 5)
+  assert.equal(app.root.findAllByType('section').length, 8)
   assert.equal(app.root.findByType('h1').children.join(''), '飞书机器人')
   const panel = app.root.findAllByType('section').find(node => node.props['aria-label'] === '飞书机器人')
   assert.equal(panel.props.style.overflowY, 'auto')
@@ -125,8 +229,10 @@ test('first successful describe renders the complete settings form without an ef
   await click(button(app, '←返回对话'))
   assert.deepEqual(app.navigation, [null], 'returning to chat preserves the selected session')
   assert.equal(app.root.findAllByType('textarea').length, 3)
-  assert.equal(app.root.findAllByType('select').length, 4)
-  assert.equal(app.root.findAllByType('input').filter(node => node.props.type === 'checkbox').length, 3)
+  assert.equal(app.root.findAllByType('select').length, 5)
+  assert.equal(app.root.findAllByType('input').filter(node => node.props.type === 'checkbox').length, 15)
+   assert.equal(field(app, '回传任务最终产物').props.checked, false)
+   assert.equal(field(app, '任务文字上限（字符）').props.value, 12000)
   assert.equal(field(app, 'App ID').props.value, '')
   assert.ok(button(app, '保存应用并启用'))
   assert.ok(button(app, '检查凭据与机器人 API'))
@@ -161,15 +267,15 @@ test('leaving and reopening the sidebar panel restores a pending scan without le
   } })
   await change(field(app, 'App Secret'), 'temporary-unsaved-secret')
   await click(button(app, '生成绑定二维码'))
-  assert.equal(app.intervals.size, 1)
+  assert.equal(app.scanIntervals.size, 1)
   await app.navigateAwayAndBack()
-  assert.equal(app.intervals.size, 1, 'describe restores exactly one poller for the pending Host scan')
+  assert.equal(app.scanIntervals.size, 1, 'describe restores exactly one poller for the pending Host scan')
   assert.equal(field(app, 'App Secret').props.value, '', 'the password draft is not retained across page unmounts')
   assert.equal(app.requests.filter(req => req.name === 'scan/start').length, 1)
   assert.equal(app.requests.filter(req => req.name === 'describe').length, 2)
   assert.ok(text(app.root).includes('等待扫码'))
   await click(button(app, '取消'))
-  assert.equal(app.intervals.size, 0)
+  assert.equal(app.scanIntervals.size, 0)
 })
 
 test('manual Lark binding refreshes credentials and preserves unsaved directory edits for a patch-only save', async t => {
@@ -210,9 +316,9 @@ test('QR binding uses the selected platform and a later save cannot restore stal
   await change(field(app, '允许使用的用户 open_id'), 'ou_stale')
   await change(field(app, '允许访问的工作目录'), '/projects/keep')
   await click(button(app, '生成绑定二维码'))
-  assert.equal(app.intervals.size, 1)
+  assert.equal(app.scanIntervals.size, 1)
   await app.poll()
-  assert.equal(app.intervals.size, 0)
+  assert.equal(app.scanIntervals.size, 0)
   assert.equal(field(app, 'App ID').props.value, 'cli_scanned_app')
   assert.equal(field(app, '允许使用的用户 open_id').props.value, 'ou_scanner')
   assert.equal(field(app, '启用飞书机器人').props.checked, true)
@@ -250,7 +356,7 @@ test('QR expiry stops polling and exposes a way to generate a new code', async t
   } })
   await click(button(app, '生成绑定二维码'))
   await app.poll(2001)
-  assert.equal(app.intervals.size, 0)
+  assert.equal(app.scanIntervals.size, 0)
   assert.ok(text(app.root).includes('二维码已失效'))
   assert.ok(button(app, '生成绑定二维码'))
   assert.equal(app.requests.filter(req => req.name === 'scan/status').length, 0)
@@ -332,7 +438,7 @@ test('an active QR locks platform switching and manual saves until cancelled', a
   assert.equal(button(app, '保存应用并启用').props.disabled, true)
   assert.equal(button(app, '保存设置').props.disabled, true)
   await click(button(app, '取消'))
-  assert.equal(app.intervals.size, 0)
+  assert.equal(app.scanIntervals.size, 0)
   assert.equal(field(app, '开放平台').props.disabled, false)
   assert.equal(button(app, '保存设置').props.disabled, false)
 })
@@ -341,7 +447,7 @@ test('a QR for another platform is never revived from a settings snapshot', asyn
   const app = await mount(t, { config: { domain: 'lark' }, routes: {
     describe: (_body, config) => ({ ...snapshot(config), setup: { state: 'waiting', domain: 'feishu', sessionId: 'other-platform', expireIn: 600, url: 'https://accounts.feishu.cn/mock', svg: '<svg/>' } }),
   } })
-  assert.equal(app.intervals.size, 0)
+  assert.equal(app.scanIntervals.size, 0)
   assert.equal(field(app, '开放平台').props.value, 'lark')
   assert.ok(button(app, '生成绑定二维码'))
   assert.equal(button(app, '取消'), undefined)
@@ -372,6 +478,29 @@ test('known directory checkboxes and the workspace factory draft grants until ex
   assert.ok(text(app.root).includes('登记为 DSH 工作区'))
 })
 
+test('project search and selected-only filtering keep hidden grants selected', async t => {
+  const app = await mount(t, {
+    config: { workspaceRoots: ['/projects/alpha'] },
+    choices: [
+      { name: 'alpha', path: '/projects/alpha' },
+      { name: 'beta', path: '/projects/beta' },
+      { name: 'gamma', path: '/projects/gamma' },
+    ],
+  })
+  const search = app.root.findAllByType('input').find(node => node.props.type === 'search')
+  assert.ok(search)
+  await act(async () => search.props.onChange({ target: { value: 'beta' } }))
+  assert.ok(text(app.root).includes('/projects/beta'))
+  assert.ok(!text(app.root).includes('/projects/gamma'))
+  await act(async () => field(app, 'beta').props.onChange({ target: { checked: true } }))
+  await act(async () => search.props.onChange({ target: { value: '' } }))
+  const toolbarCheckbox = app.root.findAllByType('input').find(node => node.props.type === 'checkbox' && node.props.checked === false)
+  await act(async () => toolbarCheckbox.props.onChange({ target: { checked: true } }))
+  assert.ok(text(app.root).includes('/projects/alpha'))
+  assert.ok(text(app.root).includes('/projects/beta'))
+  assert.ok(!text(app.root).includes('/projects/gamma'))
+})
+
 test('a missing workspace snapshot does not accidentally grant an unresolved picker ID', async t => {
   const app = await mount(t)
   await act(async () => app.picker.onPick('ws-missing'))
@@ -388,11 +517,135 @@ test('a temporarily missing picker leaves directory text entry available', async
   assert.deepEqual(app.requests.find(item => item.name === 'save').body, { workspaceRoots: ['/projects/manual'] })
 })
 
+test('artifact return and advanced numeric settings save as a dirty patch', async t => {
+  const app = await mount(t)
+  await act(async () => field(app, '回传任务最终产物').props.onChange({ target: { checked: true } }))
+  await change(field(app, '任务文字上限（字符）'), '15000')
+  await change(field(app, '记录保留时间（天）'), '14')
+  await click(button(app, '保存设置'))
+  assert.deepEqual(app.requests.find(req => req.name === 'save').body, {
+    includeArtifacts: true, maxPromptChars: 15000, retentionDays: 14,
+  })
+})
+
+test('invalid advanced numeric settings block saving', async t => {
+  const app = await mount(t)
+  await change(field(app, '任务文字上限（字符）'), '99')
+  await click(button(app, '保存设置'))
+  assert.equal(app.requests.filter(req => req.name === 'save').length, 0)
+  assert.ok(text(app.root).includes('任务文字上限（字符）'))
+})
+
 test('the new-chat completion policy is saved as a dirty patch', async t => {
   const app = await mount(t)
   await change(field(app, '新聊天的默认完成通知'), 'all')
   await click(button(app, '保存设置'))
   assert.deepEqual(app.requests.find(item => item.name === 'save').body, { defaultNotify: 'all' })
+})
+
+test('menu choices render saved checks and a matching nine-node preview without writing', async t => {
+  const app = await mount(t, { config: { appId: 'cli_saved_application' } })
+  assert.ok(text(app.root).includes('已选 7 个命令 · 菜单节点 9 / 10'))
+  const preview = app.root.findByProps({ 'aria-label': '菜单结构预览' })
+  assert.match(text(preview), /会话.*列出会话.*当前状态.*权限模式.*模型设置.*工作区.*授权目录.*帮助.*完成通知/)
+  const choices = MENU_OPTIONS.map(item => field(app, item.i18n_name.zh_cn))
+  assert.equal(choices.length, 10)
+  assert.equal(choices.filter(item => item.props.checked).length, 7)
+  assert.equal(field(app, '通知已选会话').props.checked, false)
+  assert.equal(button(app, '安装／更新飞书命令菜单').props.disabled, false)
+  assert.ok(app.requests.every(item => ['describe', 'logs'].includes(item.name)))
+})
+
+test('menu choices save a partial patch before installing the saved selection', async t => {
+  const app = await mount(t, { config: { appId: 'cli_saved_application', menuCommands: ['dsh_help'] }, routes: {
+    'menu/install': (body, config) => {
+      assert.deepEqual(body, {})
+      assert.deepEqual(config.menuCommands, ['dsh_status', 'dsh_help'])
+      return { ok: true, publishRequired: true }
+    },
+  } })
+  await act(async () => field(app, '当前状态').props.onChange({ target: { checked: true } }))
+  assert.ok(text(app.root).includes('已选 2 个命令 · 菜单节点 2 / 10'))
+  const preview = app.root.findByProps({ 'aria-label': '菜单结构预览' })
+  assert.equal(preview.findAllByType('ul').length, 0, 'single commands are promoted to roots')
+  assert.equal(button(app, '安装／更新飞书命令菜单').props.disabled, true)
+  await click(button(app, '安装／更新飞书命令菜单'))
+  assert.equal(app.requests.filter(item => item.name === 'menu/install').length, 0)
+  await click(button(app, '保存设置'))
+  assert.deepEqual(app.requests.find(item => item.name === 'save').body, { menuCommands: ['dsh_status', 'dsh_help'] })
+  assert.ok(text(app.root).includes('菜单选择已保存'))
+  assert.equal(button(app, '安装／更新飞书命令菜单').props.disabled, false)
+  await click(button(app, '安装／更新飞书命令菜单'))
+  assert.equal(app.requests.filter(item => item.name === 'menu/install').length, 1)
+})
+
+test('menu installation stays blocked until a timed-out save is verified on retry', async t => {
+  let ready = false
+  const app = await mount(t, { config: { appId: 'cli_saved_application', menuCommands: ['dsh_help'] }, routes: {
+    save: (body, config) => {
+      Object.assign(config, body)
+      return { revision: 'menu-revision-2', previousInstanceId: 'old', changed: true }
+    },
+    describe: (_body, config) => ({ ...snapshot(config), application: ready
+      ? { revision: 'menu-revision-2', instanceId: 'new' }
+      : { revision: 'menu-revision-1', instanceId: 'old' } }),
+    'menu/install': (_body, config) => {
+      assert.deepEqual(config.menuCommands, ['dsh_status', 'dsh_help'])
+      return { ok: true, publishRequired: true }
+    },
+  } })
+  await act(async () => field(app, '当前状态').props.onChange({ target: { checked: true } }))
+  await click(button(app, '保存设置'))
+  assert.ok(text(app.root).includes('设置已保存，生效待验证'))
+  assert.equal(field(app, '当前状态').props.checked, true, 'keep the menu draft after read-back timeout')
+  assert.equal(button(app, '安装／更新飞书命令菜单').props.disabled, true)
+  await click(button(app, '安装／更新飞书命令菜单'))
+  assert.equal(app.requests.filter(item => item.name === 'menu/install').length, 0)
+  ready = true
+  await click(button(app, '重试'))
+  assert.ok(text(app.root).includes('菜单选择已保存'))
+  assert.equal(button(app, '安装／更新飞书命令菜单').props.disabled, false)
+  await click(button(app, '安装／更新飞书命令菜单'))
+  assert.equal(app.requests.filter(item => item.name === 'save').length, 1)
+  assert.equal(app.requests.filter(item => item.name === 'menu/install').length, 1)
+})
+
+test('overflow blocks save and install and restoring defaults repairs the draft locally', async t => {
+  const app = await mount(t, { config: { appId: 'cli_saved_application' } })
+  await act(async () => field(app, '通知已选会话').props.onChange({ target: { checked: true } }))
+  assert.ok(text(app.root).includes('菜单节点 11 / 10'))
+  assert.ok(text(app.root).includes('当前共有 11 个菜单节点'))
+  assert.equal(button(app, '保存设置').props.disabled, true)
+  assert.equal(button(app, '安装／更新飞书命令菜单').props.disabled, true)
+  await click(button(app, '保存设置'))
+  await click(button(app, '安装／更新飞书命令菜单'))
+  assert.ok(app.requests.every(item => ['describe', 'logs'].includes(item.name)))
+  await click(button(app, '恢复默认菜单'))
+  assert.equal(field(app, '通知已选会话').props.checked, false)
+  assert.equal(button(app, '保存设置').props.disabled, false)
+  assert.equal(button(app, '安装／更新飞书命令菜单').props.disabled, false)
+  assert.ok(text(app.root).includes('菜单节点 9 / 10'))
+})
+
+test('deselecting all menus persists an explicit empty array and warns that updating disables them', async t => {
+  const app = await mount(t, { config: { appId: 'cli_saved_application' } })
+  await click(button(app, '全部取消'))
+  assert.ok(text(app.root).includes('菜单节点 0 / 10'))
+  assert.ok(text(app.root).includes('更新后将关闭飞书命令菜单'))
+  assert.equal(button(app, '安装／更新飞书命令菜单').props.disabled, true)
+  await click(button(app, '保存设置'))
+  assert.deepEqual(app.requests.find(item => item.name === 'save').body, { menuCommands: [] })
+  assert.ok(text(app.root).includes('菜单节点 0 / 10'), 'read-back must preserve the empty selection')
+})
+
+test('English menu choices and preview use translated catalog labels', async t => {
+  const app = await mount(t, { locale: 'en', config: { menuCommands: ['dsh_help', 'dsh_notify_off'] } })
+  assert.ok(text(app.root).includes('2 commands selected · Menu nodes 2 / 10'))
+  assert.equal(field(app, 'Help').props.checked, true)
+  assert.equal(field(app, 'Turn notifications off').props.checked, true)
+  const preview = app.root.findByProps({ 'aria-label': 'Menu structure preview' })
+  assert.match(text(preview), /Help.*Turn notifications off/)
+  assert.doesNotMatch(text(preview), /帮助|通知/)
 })
 
 test('menu installation requires saved credentials and reports publication on full success', async t => {
@@ -407,13 +660,56 @@ test('menu installation requires saved credentials and reports publication on fu
   assert.equal(button(app, '安装／更新飞书命令菜单').props.disabled, true)
 })
 
-test('a partial menu API result is a warning rather than a false success', async t => {
+test('a partial menu permission error explains the missing scope without reporting success', async t => {
   const app = await mount(t, { config: { appId: 'cli_saved_application' }, routes: {
     'menu/install': () => ({ ok: false, eventSubscription: { ok: true, code: 0 }, menu: { ok: false, code: 99991672 }, publishRequired: true }),
   } })
   await click(button(app, '安装／更新飞书命令菜单'))
   assert.ok(text(app.root).includes('菜单更新未全部完成'))
   assert.ok(text(app.root).includes('99991672'))
+  assert.ok(text(app.root).includes('application:application:patch'))
+})
+
+for (const [locale, installLabel, parameterHint] of [
+  ['zh', '安装／更新飞书命令菜单', '参数校验失败'],
+  ['en', 'Install / update Feishu command menu', 'rejected the configuration parameters'],
+]) {
+  for (const code of [99992402, 210011]) {
+    test(`menu validation error ${code} gives parameter guidance in ${locale}`, async t => {
+      const app = await mount(t, { locale, config: { appId: 'cli_saved_application' }, routes: {
+        'menu/install': () => ({ ok: false, eventSubscription: { ok: true, code: 0 }, menu: { ok: false, code }, publishRequired: true }),
+      } })
+      await click(button(app, installLabel))
+      const rendered = text(app.root)
+      assert.ok(rendered.includes(String(code)))
+      assert.ok(rendered.includes(parameterHint))
+      assert.ok(rendered.includes('10'))
+      assert.ok(rendered.includes('application.bot.menu_v6'))
+      assert.ok(rendered.includes('card.action.trigger'))
+      assert.equal(rendered.includes('application:application:patch'), false, 'parameter errors must not request extra permissions')
+      assert.equal(rendered.includes('{hint}'), false)
+    })
+  }
+}
+
+test('unknown menu failures preserve the code and offer manual setup without diagnosing missing permissions', async t => {
+  const app = await mount(t, { config: { appId: 'cli_saved_application' }, routes: {
+    'menu/install': () => ({ ok: false, eventSubscription: { ok: true, code: 0 }, menu: { ok: false, code: 210035 }, publishRequired: true }),
+  } })
+  await click(button(app, '安装／更新飞书命令菜单'))
+  const rendered = text(app.root)
+  assert.ok(rendered.includes('事件订阅: OK; 菜单配置: 210035'))
+  assert.ok(rendered.includes('application.bot.menu_v6'))
+  assert.ok(rendered.includes('card.action.trigger'))
+  assert.equal(rendered.includes('application:application:patch'), false)
+})
+
+test('an event failure shows that the menu step was not attempted', async t => {
+  const app = await mount(t, { config: { appId: 'cli_saved_application' }, routes: {
+    'menu/install': () => ({ ok: false, eventSubscription: { ok: false, code: 99991672 }, menu: { ok: false, code: 'not-attempted' } }),
+  } })
+  await click(button(app, '安装／更新飞书命令菜单'))
+  assert.ok(text(app.root).includes('事件订阅: 99991672; 菜单配置: 未执行'))
   assert.ok(text(app.root).includes('application:application:patch'))
 })
 

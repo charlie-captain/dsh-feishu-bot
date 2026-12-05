@@ -57,6 +57,13 @@ window.__ModuleLoader__.load({
         addCurrent: '添加当前项目',
         selectDirectory: '选择其他目录…',
         directoryChoices: '勾选可供飞书访问的项目',
+        directorySearch: '搜索项目名称或路径',
+        directorySelected: '仅看已选',
+        directoryCount: '已选 {n} / {total} 个项目',
+        directoryEmpty: '暂无项目，可选择其他目录或手动填写路径。',
+        directoryNoMatch: '没有匹配的项目，试试其他名称或路径。',
+        directoryNoSelected: '尚未选择项目，取消筛选后勾选需要授权的项目。',
+        directoryClear: '清除搜索',
         directoryGrantHint: '勾选或选择目录后，点击「保存设置」才会授权。选择器可复用已有工作区；选择新文件夹时会登记为 DSH 工作区。',
         manualDirectories: '手动编辑目录路径',
         directoryPickerMissing: '目录选择器暂未加载，可勾选已有项目或填写路径。',
@@ -84,12 +91,45 @@ window.__ModuleLoader__.load({
         menuInstall: '安装／更新飞书命令菜单',
         menuInstalling: '正在更新命令菜单…',
         menuSaved: '命令菜单配置已提交。请在开放平台确认菜单事件、card.action.trigger 长连接回调与发布状态，再重新进入机器人私聊查看。',
-        menuHint: '提供会话、状态、目录、通知按钮，并配置卡片操作回调。旧应用升级后请更新一次并发布版本。更新会替换这个应用现有的机器人菜单。',
+        menuHint: '勾选要显示的命令，保存设置后再更新菜单，并在开放平台发布版本。更新会替换这个应用现有的机器人菜单，同时配置菜单事件和卡片回调。',
+        menuChoose: '显示哪些命令',
+        menuCount: '已选 {commands} 个命令 · 菜单节点 {nodes} / {max}',
+        menuLimitHint: '分组也计入最多 10 个节点；分组只选一项时会直接显示为一级菜单。',
+        menuOverLimit: '当前共有 {nodes} 个菜单节点，最多 {max} 个。请减少勾选后保存。',
+        menuInvalidSelection: '菜单选择包含无效或重复命令，请恢复默认后重新选择。',
+        menuUnavailable: '菜单选项暂未加载，请重新读取设置。',
+        menuDefaults: '恢复默认菜单', menuClear: '全部取消',
+        menuPreview: '菜单结构预览',
+        menuEmpty: '未选择命令：更新后将关闭飞书命令菜单。',
+        menuSaveFirst: '菜单选择尚未保存，请先点击「保存设置」，再更新飞书菜单。',
+        menuSaveNext: '菜单选择已保存；请继续安装／更新菜单，并在开放平台发布应用版本。',
+        menuVisibility: '菜单选择仅影响显示；手动输入的命令仍按原权限执行。',
         menuCredentials: '先保存应用凭据，再更新命令菜单。',
-        menuFailed: '菜单更新未全部完成：{steps}。请在开放平台申请 application:application:patch 权限，或手动配置 application.bot.menu_v6 事件、card.action.trigger 长连接回调与菜单后发布。',
-        menuEventStep: '事件订阅', menuConfigStep: '菜单配置',
+        menuFailed: '菜单更新未全部完成：{steps}。{hint}',
+        menuInvalidParameters: '飞书返回参数校验失败。菜单总节点（含主菜单和子菜单）最多 10 个；请检查节点数量、名称、层级和字段格式，或在开放平台手动配置 application.bot.menu_v6 事件、card.action.trigger 长连接回调与菜单后发布。',
+        menuPermission: '请在开放平台开通 application:application:patch 权限后重试，或手动配置菜单和长连接事件、回调后发布。',
+        menuRetry: '请按错误码检查开放平台配置后重试。手动配置时需添加 application.bot.menu_v6 事件与 card.action.trigger 长连接回调，并发布版本。',
+        menuEventStep: '事件订阅', menuConfigStep: '菜单配置', menuSkipped: '未执行',
         includeResult: '完成通知附带回答摘要',
-        includeResultHint: '关闭后只推送任务结束状态，结果请在 DSH 中查看。',
+        includeResultHint: '控制回答摘要、全文与 Markdown 下载；关闭后回答请在 DSH 中查看。',
+        includeArtifacts: '回传任务最终产物',
+        includeArtifactsHint: '默认关闭。开启后，将明确交付且位于授权目录内的图片和文件发送到飞书；与回答摘要独立设置。',
+        artifactDefaultOff: '默认关闭',
+        step5: '高级设置',
+        advancedToggle: '展开参数',
+        advancedHint: '调整输入长度、卡片摘要和记录保留；通常保留默认值即可。',
+        maxPromptChars: '任务文字上限（字符）',
+        maxPromptCharsHint: '100–20,000，默认 12,000；超过上限的入站文字将被忽略。',
+        maxReplyChars: '回答摘要上限（字符）',
+        maxReplyCharsHint: '1,000–6,000，默认 4,000；完整回答不受此限制。',
+        maxMessageAgeMinutes: '消息有效期（分钟）',
+        maxMessageAgeMinutesHint: '1–1,440，默认 30；拒绝超过有效期的飞书事件。',
+        retentionDays: '记录保留时间（天）',
+        retentionDaysHint: '1–90，默认 7；用于已处理消息和引用映射的清理。',
+        invalidNumber: '「{name}」请输入 {min}–{max} 之间的整数。',
+        unsavedChanges: '有未保存的修改',
+        savedState: '当前设置已保存',
+        setupSummary: '应用绑定与连接检查',
         notifyFailures: '失败与中止也通知',
         enabled: '启用飞书机器人',
         enabledHint: '需要 App ID 与 App Secret 才能连接；至少添加一个白名单用户，机器人才会执行指令。',
@@ -109,6 +149,19 @@ window.__ModuleLoader__.load({
         missingSecret: '尚未保存 App Secret',
         counts: '绑定 {b} · 会话 {s} · 待发 {m}',
         lastError: '上次错误：{message}',
+        logsTitle: '日志输出',
+        logsHint: '仅显示本次运行的飞书插件日志，最多保留 {n} 条；最新记录在上方。',
+        logsLive: '每 3 秒刷新', logsPaused: '已暂停刷新',
+        logsPause: '暂停', logsResume: '继续刷新', logsRefresh: '刷新日志',
+        logsCopy: '复制日志', logsCopied: '已复制', logsCopyFailed: '复制失败，请选中日志后手动复制。',
+        logsLevel: '日志级别', logsAll: '全部级别',
+        logsDebug: '调试', logsInfo: '信息', logsWarn: '警告', logsError: '错误',
+        logsSearch: '搜索日志', logsCount: '显示 {n} / {total} 条',
+        logsEmpty: '暂无日志，连接与运行事件将在这里显示。',
+        logsNoMatch: '没有匹配的日志，请调整级别或搜索词。', logsReset: '重置筛选',
+        logsLoading: '正在读取日志…', logsFailed: '日志读取失败，保留上次结果；可点击刷新重试。',
+        logsInitialFailed: '日志读取失败，请点击刷新重试。', logsNotLoaded: '尚未读取到日志，可点击「刷新日志」。',
+        logsUnavailable: '日志服务暂不可用，请重载飞书插件后重试。',
       },
       en: {
         name: 'Feishu bot',
@@ -160,6 +213,13 @@ window.__ModuleLoader__.load({
         addCurrent: 'Add current project',
         selectDirectory: 'Choose another directory…',
         directoryChoices: 'Select projects Feishu may access',
+        directorySearch: 'Search project names or paths',
+        directorySelected: 'Selected only',
+        directoryCount: '{n} of {total} projects selected',
+        directoryEmpty: 'No projects yet. Choose another directory or enter a path manually.',
+        directoryNoMatch: 'No matching projects. Try another name or path.',
+        directoryNoSelected: 'No projects selected. Turn off the filter to grant access.',
+        directoryClear: 'Clear search',
         directoryGrantHint: 'Selected directories are granted only after Save settings. The picker reuses existing workspaces or registers a new folder as a DSH workspace.',
         manualDirectories: 'Edit directory paths manually',
         directoryPickerMissing: 'The directory picker is not loaded. Select a known project or enter its path.',
@@ -187,12 +247,45 @@ window.__ModuleLoader__.load({
         menuInstall: 'Install / update Feishu command menu',
         menuInstalling: 'Updating command menu…',
         menuSaved: 'Menu configuration submitted. Check the menu event, card.action.trigger long-connection callback and publication in the developer console, then reopen the bot DM.',
-        menuHint: 'Adds session, status, directory and notification buttons, and configures card callbacks. Update existing apps once after upgrading, then publish a version. This replaces this app’s existing bot menu.',
+        menuHint: 'Choose the commands to display, save settings, then update the menu and publish a version in the developer console. Updating replaces this app’s bot menu and configures menu events and card callbacks.',
+        menuChoose: 'Commands to display',
+        menuCount: '{commands} commands selected · Menu nodes {nodes} / {max}',
+        menuLimitHint: 'Groups count toward the 10-node limit. A group with one selected command becomes a top-level item.',
+        menuOverLimit: 'This menu has {nodes} nodes; the limit is {max}. Deselect commands before saving.',
+        menuInvalidSelection: 'The selection contains invalid or duplicate commands. Restore defaults and choose again.',
+        menuUnavailable: 'Menu options have not loaded. Reload settings to retry.',
+        menuDefaults: 'Restore default menu', menuClear: 'Deselect all',
+        menuPreview: 'Menu structure preview',
+        menuEmpty: 'No commands selected. Updating will turn off the Feishu command menu.',
+        menuSaveFirst: 'Menu choices are unsaved. Select “Save settings” before updating the Feishu menu.',
+        menuSaveNext: 'Menu choices saved. Install / update the menu, then publish an app version in the developer console.',
+        menuVisibility: 'Menu choices control visibility. Typed commands keep their existing permission checks.',
         menuCredentials: 'Save the app credentials before updating its command menu.',
-        menuFailed: 'Menu update is incomplete: {steps}. Grant application:application:patch, or configure application.bot.menu_v6, the card.action.trigger long-connection callback and menu in the developer console, then publish.',
-        menuEventStep: 'Event subscription', menuConfigStep: 'Menu configuration',
+        menuFailed: 'Menu update is incomplete: {steps}. {hint}',
+        menuInvalidParameters: 'Feishu rejected the configuration parameters. Menus support at most 10 total nodes, including parents and children. Check node counts, names, hierarchy and field formats, or configure application.bot.menu_v6, the card.action.trigger long-connection callback and menu in the developer console, then publish.',
+        menuPermission: 'Grant application:application:patch in the developer console and retry, or configure the menu, long-connection events and callbacks manually, then publish.',
+        menuRetry: 'Check the error code and developer console configuration, then retry. Manual setup requires the application.bot.menu_v6 event, the card.action.trigger long-connection callback and a published version.',
+        menuEventStep: 'Event subscription', menuConfigStep: 'Menu configuration', menuSkipped: 'Not attempted',
         includeResult: 'Include the answer in completion notices',
-        includeResultHint: 'Turn off to send only the final status; read the result in DSH.',
+        includeResultHint: 'Controls answer previews, full answers and Markdown downloads. Turn off to read answers in DSH.',
+        includeArtifacts: 'Return final task artifacts',
+        includeArtifactsHint: 'Off by default. Send explicitly delivered images and files from allowed directories to Feishu. This is independent of answer previews.',
+        artifactDefaultOff: 'Off by default',
+        step5: 'Advanced settings',
+        advancedToggle: 'Show parameters',
+        advancedHint: 'Adjust input length, answer previews and record retention. Defaults suit most tasks.',
+        maxPromptChars: 'Task text limit (characters)',
+        maxPromptCharsHint: '100–20,000; default 12,000. Longer incoming prompts are ignored.',
+        maxReplyChars: 'Answer preview limit (characters)',
+        maxReplyCharsHint: '1,000–6,000; default 4,000. Full answers are not truncated.',
+        maxMessageAgeMinutes: 'Message validity (minutes)',
+        maxMessageAgeMinutesHint: '1–1,440; default 30. Older Feishu events are rejected.',
+        retentionDays: 'Record retention (days)',
+        retentionDaysHint: '1–90; default 7. Cleans processed messages and quoted-message mappings.',
+        invalidNumber: 'Enter an integer between {min} and {max} for “{name}”.',
+        unsavedChanges: 'Unsaved changes',
+        savedState: 'Settings saved',
+        setupSummary: 'App binding and connection checks',
         notifyFailures: 'Also notify failures and aborts',
         enabled: 'Enable the Feishu bot',
         enabledHint: 'App ID and App Secret enable the connection. Add at least one allowlisted user before the bot can execute commands.',
@@ -212,6 +305,19 @@ window.__ModuleLoader__.load({
         missingSecret: 'No App Secret stored yet',
         counts: 'bindings {b} · sessions {s} · queued {m}',
         lastError: 'Last error: {message}',
+        logsTitle: 'Log output',
+        logsHint: 'Feishu plugin logs from this run. Keeps up to {n} entries, newest first.',
+        logsLive: 'Refreshes every 3s', logsPaused: 'Refresh paused',
+        logsPause: 'Pause', logsResume: 'Resume', logsRefresh: 'Refresh logs',
+        logsCopy: 'Copy logs', logsCopied: 'Copied', logsCopyFailed: 'Copy failed. Select the log text and copy it manually.',
+        logsLevel: 'Log level', logsAll: 'All levels',
+        logsDebug: 'Debug', logsInfo: 'Info', logsWarn: 'Warning', logsError: 'Error',
+        logsSearch: 'Search logs', logsCount: '{n} / {total} entries',
+        logsEmpty: 'No logs yet. Connection and runtime events will appear here.',
+        logsNoMatch: 'No matching logs. Change the level or search term.', logsReset: 'Reset filters',
+        logsLoading: 'Loading logs…', logsFailed: 'Could not load logs. Previous entries are kept; refresh to retry.',
+        logsInitialFailed: 'Could not load logs. Refresh to retry.', logsNotLoaded: 'Logs have not loaded yet. Select “Refresh logs” to retry.',
+        logsUnavailable: 'Log service unavailable. Reload the Feishu plugin and retry.',
       },
     }
 
@@ -316,7 +422,18 @@ window.__ModuleLoader__.load({
       // A QR code needs a white quiet zone in either theme.
       qr: { background: '#fff', padding: 12, borderRadius: 12, lineHeight: 0, width: 176, height: 176 },
       qrWrap: { display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'center' },
-      switchRow: { display: 'flex', gap: 8, alignItems: 'flex-start' },
+      switchRow: { display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' },
+      projectToolbar: { display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' },
+      projectList: {
+        maxHeight: 288, overflowY: 'auto', overscrollBehavior: 'contain',
+        scrollbarGutter: 'stable', border: '1px solid var(--dsw-alias-border-l3)', borderRadius: 8,
+      },
+      projectRow: {
+        display: 'flex', gap: 10, alignItems: 'center', padding: '9px 12px', minWidth: 0,
+        cursor: 'pointer',
+      },
+      disclosure: { cursor: 'pointer', fontSize: 13, fontWeight: 500, padding: '4px 0' },
+      numberGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: '16px 20px' },
       error: { color: 'var(--dsw-alias-state-error-primary)', fontSize: 12, margin: 0, overflowWrap: 'anywhere' },
       ok: { color: 'var(--dsw-alias-state-success-primary)', fontSize: 12, margin: 0, overflowWrap: 'anywhere' },
       footer: { display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' },
@@ -327,6 +444,13 @@ window.__ModuleLoader__.load({
         .split(/[\n,，;；]/)
         .map(item => item.trim())
         .filter(Boolean)
+
+    const numericSettings = [
+      { key: 'maxPromptChars', min: 100, max: 20000, initial: 12000 },
+      { key: 'maxReplyChars', min: 1000, max: 6000, initial: 4000 },
+      { key: 'maxMessageAgeMinutes', min: 1, max: 1440, initial: 30 },
+      { key: 'retentionDays', min: 1, max: 90, initial: 7 },
+    ]
 
     /* ───────────────────────── components ───────────────────────── */
 
@@ -348,6 +472,8 @@ window.__ModuleLoader__.load({
       const { t } = props
       const [open, setOpen] = React.useState(false)
       const [picked, setPicked] = React.useState([])
+      const [query, setQuery] = React.useState('')
+      const [selectedOnly, setSelectedOnly] = React.useState(false)
       const [error, setError] = React.useState('')
       const anchorRef = React.useRef(null)
       const lifecycle = React.useRef({ alive: true, disabled: props.disabled, generation: 0 })
@@ -370,18 +496,37 @@ window.__ModuleLoader__.load({
         if (!path) { setError(t.directoryResolveFailed); return }
         setError('')
         setPicked(current => [...new Set([...current, path])])
+        setQuery('')
         props.onChange([...new Set([...selected, path])].join('\n'))
       }
+      const needle = query.trim().toLocaleLowerCase()
+      const visible = [...choices].filter(([path, name]) =>
+        (!selectedOnly || selected.includes(path)) && (!needle || `${name}\n${path}`.toLocaleLowerCase().includes(needle)))
+      const empty = !choices.size ? t.directoryEmpty : selectedOnly && !selected.length ? t.directoryNoSelected : t.directoryNoMatch
       return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 8 } },
-        h('div', { style: css.label }, t.directoryChoices),
-        ...[...choices].map(([path, name]) => h('label', {
-          key: path, style: { ...css.switchRow, alignItems: 'center', padding: '7px 10px', border: '1px solid var(--dsw-alias-border-l3)', borderRadius: 8 },
-        },
-        h('input', { type: 'checkbox', checked: selected.includes(path), disabled: props.disabled,
-          onChange: event => props.onChange((event.target.checked ? [...new Set([...selected, path])] : selected.filter(item => item !== path)).join('\n')) }),
-        h('span', { style: { minWidth: 0, overflowWrap: 'anywhere' } },
-          h('span', { style: { display: 'block', fontWeight: 500 } }, name),
-          h('span', { style: css.hint }, path)))),
+        h('div', { style: { ...css.header, justifyContent: 'space-between' } },
+          h('div', { style: css.label }, t.directoryChoices),
+          h('span', { style: css.hint, role: 'status', 'aria-live': 'polite' }, fill(t.directoryCount, { n: selected.length, total: choices.size }))),
+        h('div', { style: css.projectToolbar },
+          h('input', { type: 'search', 'aria-label': t.directorySearch, placeholder: t.directorySearch,
+            style: { ...css.input, flex: '1 1 200px', width: 'auto', minWidth: 0 }, value: query,
+            disabled: props.disabled, onChange: event => setQuery(event.target.value) }),
+          query ? h('button', { type: 'button', style: css.button(false), disabled: props.disabled, onClick: () => setQuery('') }, t.directoryClear) : null,
+          h('label', { style: { ...css.switchRow, alignItems: 'center', flexShrink: 0 } },
+            h('input', { type: 'checkbox', checked: selectedOnly, disabled: props.disabled, onChange: event => setSelectedOnly(event.target.checked) }),
+            h('span', { style: css.label }, t.directorySelected))),
+        h('div', { style: css.projectList, role: 'group', 'aria-label': t.directoryChoices, tabIndex: 0 },
+          visible.length ? visible.map(([path, name], index) => h('label', {
+            key: path, style: { ...css.projectRow,
+              ...(index ? { borderTop: '1px solid var(--dsw-alias-border-l3)' } : {}),
+              background: selected.includes(path) ? 'var(--dsw-alias-bg-layer-2)' : 'transparent' },
+          },
+          h('input', { type: 'checkbox', checked: selected.includes(path), disabled: props.disabled,
+            onChange: event => props.onChange((event.target.checked ? [...new Set([...selected, path])] : selected.filter(item => item !== path)).join('\n')) }),
+          h('span', { style: { minWidth: 0, overflowWrap: 'anywhere' } },
+            h('span', { style: { display: 'block', fontWeight: 500 } }, name),
+            h('span', { style: css.hint }, path))))
+          : h('p', { style: { ...css.hint, padding: '12px', margin: 0 }, role: 'status' }, empty)),
         h('div', null, h('button', { type: 'button', ref: anchorRef, style: css.button(false),
           disabled: props.disabled || typeof props.renderFactorySlot !== 'function',
           'aria-haspopup': 'menu', 'aria-expanded': open,
@@ -632,6 +777,146 @@ window.__ModuleLoader__.load({
           visibleResult.messageId ? h('p', { style: { ...css.hint, marginTop: 4 } }, fill(t.pushReceipt, { id: visibleResult.messageId })) : null) : null)
     }
 
+    function LogOutput({ t, base }) {
+      const [snapshot, setSnapshot] = React.useState(null)
+      const [loading, setLoading] = React.useState(true)
+      const [error, setError] = React.useState('')
+      const [paused, setPaused] = React.useState(false)
+      const [level, setLevel] = React.useState('all')
+      const [query, setQuery] = React.useState('')
+      const [copyState, setCopyState] = React.useState('')
+      const [revision, setRevision] = React.useState(0)
+      const manual = React.useRef(false)
+
+      React.useEffect(() => {
+        if (paused && !manual.current) { setLoading(false); return }
+        manual.current = false
+        let alive = true
+        let inFlight = false
+        const load = async () => {
+          if (!alive || inFlight) return
+          inFlight = true
+          setLoading(true)
+          try {
+            const next = await call('logs', {}, base, 10_000)
+            if (alive) { setSnapshot(next); setError('') }
+          } catch {
+            if (alive) setError('load')
+          } finally {
+            inFlight = false
+            if (alive) setLoading(false)
+          }
+        }
+        void load()
+        const timer = paused ? null : setInterval(() => {
+          if (document.visibilityState !== 'hidden') return load()
+        }, 3000)
+        return () => { alive = false; if (timer !== null) clearInterval(timer) }
+      }, [base, paused, revision])
+
+      const entries = snapshot?.entries ?? []
+      const search = query.trim().toLocaleLowerCase()
+      const visible = entries.filter(entry => (level === 'all' || entry.level === level) && entry.message.toLocaleLowerCase().includes(search)).slice().reverse()
+      const time = value => new Intl.DateTimeFormat(t === TEXT.en ? 'en-GB' : 'zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(value)
+      const labels = { debug: t.logsDebug, info: t.logsInfo, warn: t.logsWarn, error: t.logsError }
+      const copy = async () => {
+        try {
+          await navigator.clipboard.writeText(visible.map(entry => `[${time(entry.time)}] ${entry.level.toUpperCase()} ${entry.message}`).join('\n'))
+          setCopyState('ok')
+        } catch { setCopyState('error') }
+      }
+      const reset = () => { setLevel('all'); setQuery(''); setCopyState('') }
+      return h('section', { 'aria-label': t.logsTitle, style: { display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0, borderTop: '1px solid var(--dsw-alias-border-l3)', paddingTop: 20 } },
+        h('div', { style: { ...css.header, justifyContent: 'space-between' } },
+          h('h2', { style: css.title }, t.logsTitle),
+          h('span', { style: css.hint }, paused ? t.logsPaused : t.logsLive)),
+        h('p', { style: css.hint }, fill(t.logsHint, { n: snapshot?.capacity ?? 500 })),
+        h('div', { style: css.row },
+          h('label', { style: { ...css.field, flex: '0 1 140px' } },
+            h('span', { style: css.label }, t.logsLevel),
+            h('select', { style: css.input, value: level, onChange: event => { setLevel(event.target.value); setCopyState('') } },
+              h('option', { value: 'all' }, t.logsAll),
+              ...Object.entries(labels).map(([value, label]) => h('option', { key: value, value }, label)))),
+          h('label', { style: { ...css.field, flex: '1 1 200px' } },
+            h('span', { style: css.label }, t.logsSearch),
+            h('input', { type: 'search', style: css.input, placeholder: t.logsSearch, value: query, onChange: event => { setQuery(event.target.value); setCopyState('') } })),
+          h('button', { type: 'button', style: css.button(false), onClick: () => setPaused(value => !value) }, paused ? t.logsResume : t.logsPause),
+          h('button', { type: 'button', style: css.button(false), disabled: loading, 'aria-busy': loading,
+            onClick: () => { manual.current = true; setRevision(value => value + 1) } }, t.logsRefresh),
+          h('button', { type: 'button', style: css.button(false), disabled: !visible.length, onClick: copy }, t.logsCopy)),
+        copyState === 'ok' ? h('p', { role: 'status', style: css.ok }, t.logsCopied) : null,
+        error || snapshot?.available === false ? h('p', { role: 'alert', style: css.error }, error ? snapshot ? t.logsFailed : t.logsInitialFailed : t.logsUnavailable) : null,
+        copyState === 'error' ? h('p', { role: 'alert', style: css.error }, t.logsCopyFailed) : null,
+        h('div', { role: 'log', 'aria-label': t.logsTitle, 'aria-live': 'off', tabIndex: 0,
+          style: { minHeight: 160, maxHeight: 360, overflowY: 'auto', overscrollBehavior: 'contain', border: '1px solid var(--dsw-alias-border-l3)', borderRadius: 8,
+            background: 'var(--dsw-alias-bg-layer-1)', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', fontSize: 12, lineHeight: 1.7 } },
+          visible.length ? visible.map(entry => h('div', { key: entry.id, style: { display: 'flex', flexWrap: 'wrap', columnGap: 10, padding: '7px 12px', borderBottom: '1px solid var(--dsw-alias-border-l3)' } },
+            h('span', { style: { color: 'var(--dsw-alias-label-tertiary)', fontVariantNumeric: 'tabular-nums' } }, time(entry.time)),
+            h('span', { style: { width: '5ch', fontWeight: 600, color: entry.level === 'error' ? 'var(--dsw-alias-state-error-primary)' : entry.level === 'warn' ? 'var(--dsw-alias-state-warn-primary)' : 'var(--dsw-alias-label-secondary)' } }, entry.level.toUpperCase()),
+            h('span', { style: { flex: '1 1 200px', minWidth: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, entry.message)))
+            : h('p', { style: { ...css.hint, padding: '24px 16px' } }, !snapshot || snapshot.available === false ? loading ? t.logsLoading : t.logsNotLoaded : entries.length ? t.logsNoMatch : t.logsEmpty)),
+        h('div', { style: { ...css.header, justifyContent: 'space-between' } },
+          h('span', { style: css.hint, role: 'status' }, fill(t.logsCount, { n: visible.length, total: entries.length })),
+          level !== 'all' || query ? h('button', { type: 'button', style: { ...css.button(false), padding: '3px 10px' }, onClick: reset }, t.logsReset) : null))
+    }
+
+    function menuLayout(catalog, value) {
+      const keys = Array.isArray(value) ? value : []
+      const selected = new Set(keys)
+      const options = catalog?.options ?? []
+      const groups = (catalog?.groups ?? []).map(group => ({ ...group,
+        selected: options.filter(item => item.group === group.id && selected.has(item.key)),
+      })).filter(group => group.selected.length)
+      return {
+        groups, count: groups.reduce((count, group) => count + group.selected.length + (group.selected.length > 1 ? 1 : 0), 0),
+        invalid: !Array.isArray(value) || selected.size !== keys.length || keys.some(key => !options.some(item => item.key === key)),
+      }
+    }
+
+    function MenuChoices({ t, catalog, value, layout, error, dirty, disabled, onChange }) {
+      const label = item => item.i18n_name?.[t === TEXT.en ? 'en_us' : 'zh_cn'] ?? item.default_name
+      const selected = new Set(Array.isArray(value) ? value : [])
+      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 12 } },
+        h('div', { style: { ...css.header, justifyContent: 'space-between' } },
+          h('span', { style: css.label }, t.menuChoose),
+          h('span', { role: 'status', 'aria-live': 'polite', style: error ? css.error : css.hint },
+            fill(t.menuCount, { commands: selected.size, nodes: layout.count, max: catalog.maxNodes }))),
+        h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 210px), 1fr))', gap: 10 } },
+          ...catalog.groups.map(group => h('fieldset', { key: group.id, disabled,
+            style: { margin: 0, padding: '10px 12px 12px', minWidth: 0, border: '1px solid var(--dsw-alias-border-l3)', borderRadius: 8 } },
+            h('legend', { style: { ...css.label, padding: '0 4px' } }, label(group)),
+            ...catalog.options.filter(item => item.group === group.id).map(item => h('label', { key: item.key,
+              style: { ...css.switchRow, padding: '7px 0' } },
+              h('input', { type: 'checkbox', checked: selected.has(item.key), disabled,
+                onChange: event => {
+                  const next = new Set(selected)
+                  if (event.target.checked) next.add(item.key)
+                  else next.delete(item.key)
+                  onChange(catalog.options.filter(option => next.has(option.key)).map(option => option.key))
+                } }),
+              h('span', { style: { minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 } },
+                h('span', null, label(item)),
+                h('code', { style: { ...css.hint, fontSize: 11 } }, item.command))))))),
+        h('div', { style: css.row },
+          h('button', { type: 'button', style: css.button(false), disabled,
+            onClick: () => onChange([...catalog.defaultCommands]) }, t.menuDefaults),
+          h('button', { type: 'button', style: css.button(false), disabled: disabled || !selected.size,
+            onClick: () => onChange([]) }, t.menuClear)),
+        h('p', { style: css.hint }, t.menuLimitHint),
+        error ? h('p', { role: 'alert', style: css.error }, error) : null,
+        h('section', { 'aria-label': t.menuPreview, style: { border: '1px solid var(--dsw-alias-border-l3)', borderRadius: 8,
+          background: 'var(--dsw-alias-bg-layer-1)', padding: 12 } },
+          h('div', { style: css.label }, t.menuPreview),
+          layout.groups.length ? h('div', { style: { display: 'flex', gap: '12px 24px', flexWrap: 'wrap', marginTop: 8 } },
+            ...layout.groups.map(group => h('div', { key: group.id, style: { minWidth: 0 } },
+              h('span', { style: { fontWeight: 500 } }, label(group.selected.length === 1 ? group.selected[0] : group)),
+              group.selected.length > 1 ? h('ul', { style: { margin: '4px 0 0', paddingLeft: 18, color: 'var(--dsw-alias-label-secondary)' } },
+                ...group.selected.map(item => h('li', { key: item.key }, label(item)))) : null)))
+            : h('p', { role: 'status', style: { ...css.hint, marginTop: 8 } }, t.menuEmpty)),
+        dirty ? h('p', { role: 'status', style: css.hint }, t.menuSaveFirst) : null,
+        h('p', { style: css.hint }, t.menuVisibility))
+    }
+
     function FeishuSettings(props) {
       const t = useT(props.locale)
       const containerStyle = props.view === 'panel' ? css.panelBody : css.card
@@ -659,7 +944,10 @@ window.__ModuleLoader__.load({
         workspaceRoots: (cfg.workspaceRoots ?? []).join('\n'),
         defaultPermissionMode: cfg.defaultPermissionMode ?? '',
         defaultNotify: cfg.defaultNotify ?? 'all',
+        menuCommands: cfg.menuCommands ?? data.menu?.defaultCommands ?? [],
         includeResult: cfg.includeResult !== false,
+        includeArtifacts: cfg.includeArtifacts === true,
+        ...Object.fromEntries(numericSettings.map(({ key, initial }) => [key, cfg[key] ?? initial])),
         notifyFailures: cfg.notifyFailures !== false,
         enabled: Boolean(cfg.enabled),
         ...draft,
@@ -669,10 +957,12 @@ window.__ModuleLoader__.load({
         return h('div', { style: containerStyle },
           h('p', { style: css.error, role: 'alert' }, `${t.loadFail}：${error}`),
           h('button', { type: 'button', style: css.button(false), onClick: reload }, t.retry),
+          props.view !== 'summary' ? h(LogOutput, { key: 'logs', t, base: props.base }) : null,
         )
       }
       if (!form) {
-        return h('div', { style: containerStyle }, h('p', { style: css.hint, role: 'status' }, t.loading))
+        return h('div', { style: containerStyle }, h('p', { style: css.hint, role: 'status' }, t.loading),
+          props.view !== 'summary' ? h(LogOutput, { key: 'logs', t, base: props.base }) : null)
       }
 
       const readiness = data.readiness
@@ -684,6 +974,12 @@ window.__ModuleLoader__.load({
       const credentialsChanged = form.appId.trim() !== (cfg.appId ?? '') || form.domain !== (cfg.domain ?? 'feishu') || Boolean(secret)
       const recipientsChanged = ['allowedOpenIds', 'allowedChatIds'].some(key =>
         JSON.stringify([...new Set(lines(form[key]))]) !== JSON.stringify([...new Set(cfg[key] ?? [])]))
+      const menuAvailable = Boolean(data.menu?.options?.length && data.menu?.groups?.length)
+      const layout = menuLayout(data.menu, form.menuCommands)
+      const menuChanged = JSON.stringify([...(Array.isArray(form.menuCommands) ? form.menuCommands : [])].sort()) !==
+        JSON.stringify([...(cfg.menuCommands ?? data.menu?.defaultCommands ?? [])].sort())
+      const menuError = !menuAvailable ? '' : layout.invalid ? t.menuInvalidSelection
+        : layout.count > data.menu.maxNodes ? fill(t.menuOverLimit, { nodes: layout.count, max: data.menu.maxNodes }) : ''
       const canKeepSecret = readiness.secretSet && form.appId.trim() === cfg.appId
       const update = patch => setDraft(current => ({ ...current, ...patch }))
 
@@ -713,7 +1009,7 @@ window.__ModuleLoader__.load({
           }
           savedPending.current = null
           setMessage({ tone: pending.receipt?.revision ? 'ok' : 'warn',
-            text: pending.receipt?.revision ? pending.receipt.changed === false ? t.savedCurrent : t.savedHint : t.savedPending })
+            text: `${pending.receipt?.revision ? pending.receipt.changed === false ? t.savedCurrent : t.savedHint : t.savedPending}${pending.menuChanged ? ` ${t.menuSaveNext}` : ''}` })
         } catch {
           setMessage({ tone: 'warn', text: t.savedPending })
         }
@@ -731,6 +1027,10 @@ window.__ModuleLoader__.load({
       }
 
       const installMenu = async () => {
+        if (!menuAvailable || menuError || menuChanged) {
+          setMessage({ tone: 'error', text: !menuAvailable ? t.menuUnavailable : menuError || t.menuSaveFirst })
+          return
+        }
         if (credentialsChanged || !readiness.configured || !readiness.secretSet) {
           setMessage({ tone: 'error', text: t.menuCredentials })
           return
@@ -742,8 +1042,12 @@ window.__ModuleLoader__.load({
           if (result?.ok === true) setMessage({ tone: 'ok', text: t.menuSaved })
           else {
             const steps = [[t.menuEventStep, result?.eventSubscription], [t.menuConfigStep, result?.menu]]
-              .map(([label, state]) => `${label}: ${state?.ok ? 'OK' : String(state?.code ?? result?.code ?? 'unknown')}`).join('; ')
-            setMessage({ tone: 'warn', text: fill(t.menuFailed, { steps }) })
+              .map(([label, state]) => `${label}: ${state?.ok ? 'OK' : state?.code === 'not-attempted' ? t.menuSkipped : String(state?.code ?? result?.code ?? 'unknown')}`).join('; ')
+            const codes = [result?.code, result?.eventSubscription?.code, result?.menu?.code].map(Number)
+            const hint = result?.code === 'invalid-menu-selection' ? t.menuInvalidSelection
+              : codes.some(code => code === 99992402 || code === 210011) ? t.menuInvalidParameters
+              : codes.includes(99991672) ? t.menuPermission : t.menuRetry
+            setMessage({ tone: 'warn', text: fill(t.menuFailed, { steps, hint }) })
           }
         } catch (menuError) {
           setMessage({ tone: 'error', text: String(menuError.message ?? menuError) })
@@ -751,6 +1055,10 @@ window.__ModuleLoader__.load({
       }
 
       const save = async () => {
+        if (menuError) {
+          setMessage({ tone: 'error', text: menuError })
+          return
+        }
         if (credentialsChanged) {
           setMessage({ tone: 'error', text: t.saveAppFirst })
           return
@@ -758,15 +1066,24 @@ window.__ModuleLoader__.load({
         setBusy(true)
         setMessage(null)
         try {
+          for (const { key, min, max } of numericSettings) {
+            if (!Object.hasOwn(draft, key)) continue
+            const value = Number(draft[key])
+            if (!Number.isInteger(value) || value < min || value > max) {
+              throw new Error(fill(t.invalidNumber, { name: t[key], min, max }))
+            }
+          }
           const patch = Object.fromEntries(Object.entries(draft)
             .filter(([key]) => key !== 'appId' && key !== 'domain')
-            .map(([key, value]) => [key, ['allowedOpenIds', 'allowedChatIds', 'workspaceRoots'].includes(key) ? lines(value) : value]))
+            .map(([key, value]) => [key,
+              ['allowedOpenIds', 'allowedChatIds', 'workspaceRoots'].includes(key) ? lines(value)
+                : numericSettings.some(setting => setting.key === key) ? Number(value) : value]))
           if (Object.keys(patch).length === 0) {
             setMessage({ tone: 'ok', text: t.noChanges })
             return
           }
           const receipt = await call('save', patch, props.base)
-          await verifySaved({ kind: 'settings', receipt })
+          await verifySaved({ kind: 'settings', receipt, menuChanged })
         } catch (saveError) {
           setMessage({ tone: 'error', text: String(saveError.message ?? saveError) })
         } finally {
@@ -836,7 +1153,7 @@ window.__ModuleLoader__.load({
           'section',
           { style: css.step },
           h('div', { style: css.stepIndex }, index),
-          h('div', { style: css.stepBody }, h('div', { style: css.stepTitle }, title), ...children),
+          h('div', { style: css.stepBody }, h('h2', { style: css.stepTitle }, title), ...children),
         )
 
       return h(
@@ -944,18 +1261,37 @@ window.__ModuleLoader__.load({
             needsSave: credentialsChanged || recipientsChanged || !readiness.configured || !readiness.secretSet,
             onBusyChange: setPushBusy }),
           h(Switch, { label: t.includeResult, hint: t.includeResultHint, checked: form.includeResult, onChange: value => update({ includeResult: value }) }),
+          h(Switch, { label: t.includeArtifacts, hint: t.includeArtifactsHint, checked: form.includeArtifacts, onChange: value => update({ includeArtifacts: value }) }),
           h(Switch, { label: t.notifyFailures, checked: form.notifyFailures, onChange: value => update({ notifyFailures: value }) }),
           h('div', { style: { height: 4 } }),
           h(Switch, { label: t.enabled, hint: t.enabledHint, checked: form.enabled, onChange: value => update({ enabled: value }) }),
         ),
-        step(4, t.step4,
+         step(4, t.step4,
           h('p', { style: css.hint }, t.menuHint),
-          h('button', { type: 'button', style: css.button(false), disabled: scanActive || menuBusy || credentialsChanged || !readiness.configured || !readiness.secretSet, onClick: installMenu }, menuBusy ? t.menuInstalling : t.menuInstall),
+          menuAvailable ? h(MenuChoices, { t, catalog: data.menu, value: form.menuCommands, layout,
+            error: menuError, dirty: menuChanged, disabled: locked || scanActive,
+            onChange: value => { update({ menuCommands: value }); setMessage(null) } })
+            : h('p', { role: 'alert', style: css.error }, t.menuUnavailable),
+          h('button', { type: 'button', style: css.button(false), disabled: locked || scanActive || credentialsChanged || !menuAvailable || Boolean(menuError) || menuChanged || !readiness.configured || !readiness.secretSet,
+            onClick: installMenu }, menuBusy ? t.menuInstalling : t.menuInstall),
           h('p', { style: css.hint }, t.quoteHint),
         )),
+        step(5, t.step5,
+           h('p', { style: css.hint }, t.advancedHint),
+           h('details', null,
+             h('summary', { style: css.disclosure }, t.advancedToggle),
+             h('div', { style: css.numberGrid }, ...numericSettings.map(({ key, min, max }) => h('label', { key, style: css.field },
+               h('span', { style: css.label }, t[key]),
+               h('input', { style: css.input, type: 'number', min, max, step: 1, value: form[key], onChange: event => update({ [key]: event.target.value }) }),
+               h('span', { style: css.hint }, t[`${key}Hint`])))),
+           ),
+         ),
 
         message ? h(Banner, { tone: message.tone, message: message.text }) : null,
-        h('div', { style: css.footer }, h('button', { type: 'button', style: css.button(true), disabled: locked || scanActive, onClick: save }, busy ? t.saving : t.save)),
+        h('div', { style: { ...css.footer, justifyContent: 'space-between', borderTop: '1px solid var(--dsw-alias-border-l3)', paddingTop: 12 } },
+           h('span', { style: css.hint, role: 'status' }, Object.keys(draft).length || secret ? t.unsavedChanges : t.savedState),
+           h('button', { type: 'button', style: css.button(true), disabled: locked || scanActive || Boolean(menuError), onClick: save }, busy ? t.saving : t.save)),
+        h(LogOutput, { key: 'logs', t, base: props.base }),
       )
     }
 

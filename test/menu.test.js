@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as lark from '@larksuiteoapi/node-sdk'
-import { MENU_COMMANDS, MENU_EVENT_TYPE, MENU_NODES, botMenuConfiguration, parseMenuEvent, timestampMs } from '../lib/menu.js'
+import { DEFAULT_MENU_COMMANDS, MENU_OPTIONS, MENU_COMMANDS, MENU_EVENT_TYPE, MENU_NODES, MenuConfigurationError, validateMenuCommands, botMenuConfiguration, parseMenuEvent, timestampMs } from '../lib/menu.js'
 
 const now = Date.UTC(2026, 11, 3, 2, 13, 0)
 const config = { appId: 'cli_menu_test_only', maxMessageAgeMinutes: 30 }
@@ -37,38 +37,94 @@ test('event timestamp normalization accepts official integer units without unsaf
   }
 })
 
-test('bot menu fits the three-by-five two-level contract with exactly the closed command keys', () => {
+test('bot menu fits the API ten-node limit and three-by-five two-level contract', () => {
+  // application.v7.applicationAbility.patch limits the entire flat array to ten,
+  // including both parent groups and actionable leaves.
+  assert.ok(MENU_NODES.length > 0 && MENU_NODES.length <= 10, 'bot_menus supports at most ten total nodes')
   const roots = MENU_NODES.filter(node => !node.parent_menu_id)
   const ids = new Set(MENU_NODES.map(node => node.menu_id))
   assert.ok(roots.length > 0 && roots.length <= 3)
   assert.equal(ids.size, MENU_NODES.length, 'menu ids must be unique')
   assert.equal(new Set(roots.map(node => node.sort)).size, roots.length)
-  const eventKeys = []
   for (const root of roots) {
-    assert.equal(root.menu_content_type, 3)
-    assert.equal(root.event_key, undefined)
     const children = MENU_NODES.filter(node => node.parent_menu_id === root.menu_id)
-    assert.ok(children.length > 0 && children.length <= 5, root.menu_id)
+    if (root.menu_content_type === 2) {
+      assert.equal(children.length, 0, 'an event menu cannot contain children')
+    } else {
+      assert.equal(root.menu_content_type, 3)
+      assert.equal(root.event_key, undefined)
+      assert.ok(children.length > 0 && children.length <= 5, root.menu_id)
+    }
     assert.equal(new Set(children.map(node => node.sort)).size, children.length)
     for (const child of children) {
       assert.equal(child.menu_content_type, 2)
-      assert.ok(Object.hasOwn(MENU_COMMANDS, child.event_key), child.event_key)
       assert.equal(MENU_NODES.some(node => node.parent_menu_id === child.menu_id), false, 'third level is unsupported')
-      eventKeys.push(child.event_key)
     }
   }
-  assert.equal(MENU_NODES.filter(node => node.parent_menu_id).length, eventKeys.length, 'no orphan nodes')
+  const eventKeys = MENU_NODES.filter(node => node.menu_content_type === 2).map(node => node.event_key)
   assert.equal(new Set(eventKeys).size, eventKeys.length)
-  assert.deepEqual(eventKeys.slice().sort(), Object.keys(MENU_COMMANDS).sort())
+  assert.deepEqual(eventKeys.slice().sort(), ['dsh_sessions', 'dsh_status', 'dsh_mode', 'dsh_model', 'dsh_dirs', 'dsh_help', 'dsh_notify'].sort())
   for (const node of MENU_NODES) {
-    assert.ok(typeof node.default_name === 'string' && node.default_name.length > 0)
-    assert.ok(typeof node.i18n_name.zh_cn === 'string' && node.i18n_name.zh_cn.length > 0)
-    assert.ok(typeof node.i18n_name.en_us === 'string' && node.i18n_name.en_us.length > 0)
+    assert.ok(typeof node.menu_id === 'string' && node.menu_id.length > 0 && node.menu_id.length <= 128)
+    assert.ok(Number.isInteger(node.sort) && node.sort >= 0 && node.sort <= 999999)
+    if (node.parent_menu_id) {
+      assert.ok(node.parent_menu_id.length <= 128)
+      assert.ok(roots.some(root => root.menu_id === node.parent_menu_id), 'no orphan nodes')
+    }
+    if (node.menu_content_type === 2) {
+      assert.ok(Object.hasOwn(MENU_COMMANDS, node.event_key), node.event_key)
+      assert.ok(node.event_key.length > 0 && node.event_key.length <= 256)
+    }
+    for (const name of [node.default_name, node.i18n_name.zh_cn, node.i18n_name.en_us]) {
+      assert.ok(typeof name === 'string' && name.length > 0 && [...name].length <= 60)
+    }
   }
   assert.deepEqual({ ...MENU_COMMANDS }, {
-    dsh_sessions: '/dsh sessions', dsh_dirs: '/dsh dirs', dsh_status: '/dsh status', dsh_mode: '/dsh mode', dsh_help: '/dsh help',
+    dsh_sessions: '/dsh sessions', dsh_dirs: '/dsh dirs', dsh_status: '/dsh status', dsh_mode: '/dsh mode', dsh_model: '/dsh model', dsh_help: '/dsh help',
+    dsh_notify: '/dsh notifications',
     dsh_notify_watched: '/dsh notify watched', dsh_notify_all: '/dsh notify all', dsh_notify_off: '/dsh notify off',
   })
+})
+
+test('selected menus omit empty groups, promote single commands, and preserve stable event keys', () => {
+  const input = ['dsh_notify_off', 'dsh_help', 'dsh_status']
+  const before = [...input]
+  const menu = botMenuConfiguration(input)
+  assert.deepEqual(input, before)
+  assert.deepEqual(menu.bot_menus.map(node => node.event_key), ['dsh_status', 'dsh_help', 'dsh_notify_off'])
+  assert.deepEqual(menu.bot_menus.map(node => node.sort), [1, 2, 3])
+  assert.ok(menu.bot_menus.every(node => node.menu_content_type === 2 && !node.parent_menu_id))
+  assert.deepEqual(validateMenuCommands(), DEFAULT_MENU_COMMANDS)
+  assert.deepEqual(botMenuConfiguration([]), { bot_menu_enable: false, bot_menu_display_strategy: 1, bot_menus: [] })
+})
+
+test('the ten-node limit counts groups, accepts the exact boundary, and rejects malformed selections', () => {
+  const boundary = [...DEFAULT_MENU_COMMANDS.filter(key => key !== 'dsh_help'), 'dsh_notify_watched', 'dsh_notify_all']
+  assert.equal(botMenuConfiguration(boundary).bot_menus.length, 10)
+  assert.throws(() => botMenuConfiguration([...DEFAULT_MENU_COMMANDS, 'dsh_notify_watched']), /11.*10/)
+  for (const value of [null, 'dsh_status', {}, [1], [null], Array(1), ['unknown'], ['__proto__'], ['toString'], ['dsh_status', 'dsh_status'], MENU_OPTIONS.map(item => item.key)]) {
+    assert.throws(() => botMenuConfiguration(value), MenuConfigurationError, JSON.stringify(value))
+  }
+})
+
+test('every supported selection either satisfies the Feishu topology or rejects before installation', () => {
+  for (let mask = 0; mask < 2 ** MENU_OPTIONS.length; mask++) {
+    const selection = MENU_OPTIONS.filter((_, index) => mask & (1 << index))
+    const grouped = new Map()
+    for (const item of selection) grouped.set(item.group, (grouped.get(item.group) ?? 0) + 1)
+    const expectedCount = selection.length + [...grouped.values()].filter(count => count > 1).length
+    if (expectedCount > 10) {
+      assert.throws(() => botMenuConfiguration(selection.map(item => item.key)), MenuConfigurationError)
+      continue
+    }
+    const menu = botMenuConfiguration(selection.map(item => item.key))
+    assert.equal(menu.bot_menus.length, expectedCount)
+    assert.equal(menu.bot_menu_enable, selection.length > 0)
+    const roots = menu.bot_menus.filter(node => !node.parent_menu_id)
+    assert.ok(roots.length <= 3)
+    assert.deepEqual(menu.bot_menus.filter(node => node.menu_content_type === 2).map(node => node.event_key), selection.map(item => item.key))
+    for (const root of roots) assert.ok(menu.bot_menus.filter(node => node.parent_menu_id === root.menu_id).length <= 5)
+  }
 })
 
 test('menu configuration returns independent nodes and locale names on every call', () => {

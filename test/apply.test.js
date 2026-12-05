@@ -187,7 +187,7 @@ test('the Host forwards tool progress without execution output or job events', a
   assert.doesNotMatch(JSON.stringify(progress), /visible output|PRIVATE_|foreign|unowned|bash-id/)
 })
 
-test('declared deliverables are forwarded from the native event without scanning assistant links', async t => {
+test('declared deliverables are forwarded when artifacts are enabled even without assistant results', async t => {
   const { ctx, cleanups } = context()
   const handlers = new Map(), presented = []
   ctx.on = (event, callback) => { handlers.set(event, callback); return () => {} }
@@ -197,7 +197,7 @@ test('declared deliverables are forwarded from the native event without scanning
   t.mock.method(FeishuTransport.prototype, 'start', async () => {})
   t.mock.method(FeishuTransport.prototype, 'close', async () => {})
   t.after(async () => { for (const cleanup of cleanups.reverse()) await cleanup?.() })
-  await apply(ctx, { enabled: true, appId: 'cli_0123456789abcdef' })
+  await apply(ctx, { enabled: true, appId: 'cli_0123456789abcdef', includeResult: false, includeArtifacts: true })
   handlers.get('session/event')({ id: 'session-files', header: { origin: 'user' } }, {
     type: 'deliverables/presented', seq: 10, data: { turn: 3, callId: 'present', files: [{ path: '/project/report.pdf', description: 'Report' }] },
   })
@@ -208,7 +208,28 @@ test('declared deliverables are forwarded from the native event without scanning
   assert.equal(presented[0].sessionId, 'session-files')
 })
 
-test('the schema defaults keep the bot closed until someone opts in', () => {
+test('native deliverables events are ignored with missing or disabled artifact consent', async t => {
+  const presented = []
+  t.mock.method(FeishuBridge.prototype, 'start', () => {})
+  t.mock.method(FeishuBridge.prototype, 'presented', async snapshot => { presented.push(snapshot) })
+  t.mock.method(FeishuTransport.prototype, 'start', async () => {})
+  t.mock.method(FeishuTransport.prototype, 'close', async () => {})
+  for (const includeArtifacts of [undefined, false, 'true', 1]) {
+    const { ctx, cleanups } = context(), handlers = new Map()
+    ctx.on = (event, callback) => { handlers.set(event, callback); return () => {} }
+    ctx.sessionProjections.register = async () => ({ stateOf: () => initialState(), dispose() {} })
+    t.after(async () => { for (const cleanup of cleanups.reverse()) await cleanup?.() })
+    await apply(ctx, { enabled: true, appId: 'cli_0123456789abcdef', includeArtifacts })
+    handlers.get('session/event')({ id: 'session-files', header: { origin: 'user' } }, {
+      type: 'deliverables/presented', seq: 10, data: { turn: 3, files: [{ path: '/project/report.pdf' }] },
+    })
+  }
+  assert.deepEqual(presented, [])
+})
+
+test('the schema defaults keep the bot and artifact delivery closed until someone opts in', () => {
+  assert.equal(Config({}).includeResult, true)
+  assert.equal(Config({}).includeArtifacts, false)
   assert.equal(Config({}).enabled, false)
   assert.deepEqual(Config({}).allowedOpenIds, [])
   assert.deepEqual(Config({}).workspaceRoots, [])
@@ -247,7 +268,9 @@ test('official Promise<void> config edits yield a verifiable receipt and new ins
   await apply(first.ctx, { enabled: false })
   const find = (host, name) => host.registered.find(route => route.path === `/api/dsh-feishu-bot/${name}`)
   const before = (await post(find(first, 'describe'), {})).body.value.application
-  const saved = await post(find(first, 'save'), { includeResult: false })
+  const patch = { includeResult: false, includeArtifacts: true, maxPromptChars: 20000,
+    maxReplyChars: 6000, maxMessageAgeMinutes: 1440, retentionDays: 90 }
+  const saved = await post(find(first, 'save'), patch)
   assert.equal(saved.status, 200)
   assert.equal(saved.body.value.enabled, false)
   assert.equal(saved.body.value.autoReload, true)
@@ -260,7 +283,7 @@ test('official Promise<void> config edits yield a verifiable receipt and new ins
   const after = (await post(find(second, 'describe'), {})).body.value
   assert.equal(after.application.revision, saved.body.value.revision)
   assert.notEqual(after.application.instanceId, before.instanceId)
-  assert.equal(after.config.includeResult, false)
+  for (const [key, value] of Object.entries(patch)) assert.equal(after.config[key], value)
 })
 
 

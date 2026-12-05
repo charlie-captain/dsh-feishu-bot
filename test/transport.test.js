@@ -5,7 +5,7 @@ import { Readable } from 'node:stream'
 import { MAX_MEDIA_BYTES } from '../lib/security.js'
 import * as lark from '@larksuiteoapi/node-sdk'
 import { FeishuTransport, DeliveryError, CARD_EVENT_TYPE, createFeishuDispatcher } from '../lib/transport.js'
-import { MENU_EVENT_TYPE, MENU_NODES } from '../lib/menu.js'
+import { MENU_EVENT_TYPE, MENU_NODES, MENU_OPTIONS } from '../lib/menu.js'
 
 // Fail closed if a future SDK path bypasses the intended HTTP stub.
 test.beforeEach(t => {
@@ -265,7 +265,10 @@ for (const [domain, origin, wrapped] of [
 ]) {
   test(`menu installation sends exact ${domain} SDK configuration endpoints and preserves only safe results`, async t => {
     const { transport, logs } = transportFixture(t, { domain })
-    const requests = stubHttp(t, async () => wrapped ? { data: { code: 0, msg: 'not exposed' } } : { code: 0, msg: 'not exposed' })
+    const requests = stubHttp(t, async options => {
+      if (options.url.endsWith('/ability') && options.data.bot.bot_menus.length > 10) return { code: 99992402 }
+      return wrapped ? { data: { code: 0, msg: 'not exposed' } } : { code: 0, msg: 'not exposed' }
+    })
     const result = await transport.installMenu()
     assert.deepEqual(result, {
       ok: true, eventSubscription: { ok: true, code: 0 }, menu: { ok: true, code: 0 },
@@ -289,6 +292,30 @@ for (const [domain, origin, wrapped] of [
     assert.equal(JSON.stringify(result).includes(syntheticToken), false)
   })
 }
+
+for (const menuCommands of [['dsh_help'], []]) {
+  test(`menu installation sends only saved choices (${menuCommands.length ? 'single command' : 'disabled'})`, async t => {
+    const { transport } = transportFixture(t, { config: { menuCommands } })
+    const requests = stubHttp(t, async () => ({ code: 0 }))
+    const result = await transport.installMenu()
+    assert.equal(result.ok, true)
+    assert.equal(result.publishRequired, true)
+    const bot = requests.find(options => options.url.endsWith('/ability')).data.bot
+    assert.equal(bot.enable, true, 'turning off menus must not disable the bot')
+    assert.equal(bot.bot_menu_enable, menuCommands.length > 0)
+    assert.deepEqual(bot.bot_menus.map(node => node.event_key), menuCommands)
+    assert.ok(bot.bot_menus.every(node => !node.parent_menu_id))
+  })
+}
+
+test('invalid saved menu choices stop before token resolution or any configuration request', async t => {
+  for (const menuCommands of [null, ['unknown'], ['dsh_help', 'dsh_help'], MENU_OPTIONS.map(item => item.key)]) {
+    const { transport } = transportFixture(t, { config: { menuCommands }, credentials: { resolve: async () => assert.fail('must reject before resolving credentials') } })
+    const requests = stubHttp(t, async () => assert.fail('must reject before HTTP'))
+    assert.deepEqual(await transport.installMenu(), { ok: false, code: 'invalid-menu-selection', publishRequired: false, restartRequired: false })
+    assert.equal(requests.length, 0)
+  }
+})
 
 test('failed event subscription prevents the ability write and never reports menu success', async t => {
   const { transport } = transportFixture(t)
@@ -400,6 +427,58 @@ test('chat_id sends retain their requested destination and omit an absent SDK ch
     return { code: 0, data: { message_id: 'om_chat_reply' } }
   })
   assert.deepEqual(await transport.send({ chatId: 'oc_test_only', text: 'ordinary chat reply' }, 'chat-uuid-test-only'), { messageId: 'om_chat_reply' })
+})
+
+for (const [domain, origin] of [['feishu', 'https://open.feishu.cn'], ['lark', 'https://open.larksuite.com']]) {
+  test(`native ${domain} replies quote the source message for cards and attachments with stable UUIDs`, async t => {
+    const { transport } = transportFixture(t, { domain })
+    const deliveries = []
+    stubHttp(t, async options => {
+      assert.equal(options.url, `${origin}/open-apis/im/v1/messages/om_original/reply`)
+      assert.equal(options.method, 'POST')
+      assert.equal(options.data.receive_id, undefined)
+      assert.equal(options.data.uuid, 'stable-reply-uuid')
+      deliveries.push(options.data)
+      return { code: 0, data: { message_id: 'om_native_reply', chat_id: 'oc_test_only' } }
+    })
+    for (const extra of [
+      { card: syntheticCard },
+      { media: { kind: 'image', key: 'img_test_only', name: 'picture.png' } },
+      { media: { kind: 'file', key: 'file_test_only', name: 'answer.md' } },
+    ]) {
+      const record = { chatId: 'oc_test_only', text: 'reply', replyToMessageId: 'om_original', ...extra }
+      for (let retry = 0; retry < 2; retry++) {
+        assert.deepEqual(await transport.send(record, 'stable-reply-uuid'), { messageId: 'om_native_reply', chatId: 'oc_test_only' })
+      }
+    }
+    assert.deepEqual(deliveries.map(data => data.msg_type), ['interactive', 'interactive', 'image', 'image', 'file', 'file'])
+    assert.deepEqual(JSON.parse(deliveries[0].content), syntheticCard)
+    assert.deepEqual(JSON.parse(deliveries[2].content), { image_key: 'img_test_only' })
+    assert.deepEqual(JSON.parse(deliveries[4].content), { file_key: 'file_test_only' })
+  })
+}
+
+test('native reply failures never fall back to unquoted creates or expose SDK secrets', async t => {
+  const { transport } = transportFixture(t)
+  let calls = 0
+  stubHttp(t, async options => {
+    assert.ok(options.url.endsWith('/om_original/reply'))
+    calls++
+    if (calls === 1) throw Object.assign(new Error(syntheticSecret), { response: { data: { code: 230001, msg: syntheticSecret } } })
+    return calls === 2 ? { code: 230011, msg: syntheticSecret } : { code: 0, data: {} }
+  })
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await assert.rejects(() => transport.send({ chatId: 'oc_test_only', text: 'reply', replyToMessageId: 'om_original' }, 'stable-reply-uuid'), error => {
+      assert.ok(error instanceof DeliveryError)
+      assert.equal(String(error).includes(syntheticSecret), false)
+      return true
+    })
+  }
+  assert.equal(calls, 3)
+  for (const id of ['', '../om_original', 'om/path', 'om?query', 'om#fragment', 'x'.repeat(257), 123, null]) {
+    await assert.rejects(() => transport.send({ chatId: 'oc_test_only', text: 'reply', replyToMessageId: id }, 'invalid-reply'), DeliveryError)
+  }
+  assert.equal(calls, 3, 'unsafe quote ids never reach a message endpoint')
 })
 
 test('send fails on API rejection or missing message id and never exposes SDK messages/headers', async t => {

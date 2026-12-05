@@ -14,6 +14,7 @@ import { Socket } from 'node:net'
 import * as lark from '@larksuiteoapi/node-sdk'
 import { createBridge, BRIDGE_PREFIX, normalizeDirectory } from '../lib/settings.js'
 import { credentialRefFor } from '../lib/setup.js'
+import { DEFAULT_MENU_COMMANDS, MENU_OPTIONS } from '../lib/menu.js'
 
 function request(method, body, headers = {}) {
   // A real Readable: the route reads the body with `for await (const chunk of req)`.
@@ -88,6 +89,24 @@ test('cross-site, unauthenticated and non-POST callers are refused', async () =>
   assert.equal(noConnection.calls.patches.length, 0)
 })
 
+test('logs require same-origin authentication and never mutate configuration', async () => {
+  let reads = 0
+  const logs = () => { reads++; return { available: true, capacity: 500, entries: [{ id: 1, time: 1700000000000, level: 'info', message: '飞书已连接' }] } }
+  const { call, calls } = fixture({ logs })
+  assert.equal((await call('logs', {}, { headers: { origin: 'https://evil.test' } })).status, 403)
+  assert.equal((await call('logs', {}, { method: 'GET' })).status, 405)
+  const rejected = fixture({ logs, connection: () => ({ admit: () => ({ rejection: 401 }) }) })
+  assert.equal((await rejected.call('logs', {})).status, 401)
+  assert.equal(reads, 0)
+  const result = await call('logs', {})
+  assert.equal(result.status, 200)
+  assert.match(result.headers['cache-control'], /no-store/)
+  assert.equal(result.body.value.entries[0].message, '飞书已连接')
+  assert.equal(reads, 1)
+  assert.deepEqual(calls.patches, [])
+  assert.deepEqual(calls.secrets, [])
+})
+
 test('describe reports readiness without ever exposing the App Secret', async () => {
   const { call, env } = fixture()
   const { status, body } = await call('describe', {})
@@ -122,6 +141,91 @@ test('save validates identifiers and directories before touching config', async 
   assert.equal(ok.body.value.enabled, false)
   assert.deepEqual(calls.patches.at(-1).allowedOpenIds, ['ou_1234abcd'])
   assert.equal(calls.patches.at(-1).workspaceRoots.length, 2)
+})
+
+test('settings expose independent result and artifact defaults and advanced values', async () => {
+  const { call, env, calls } = fixture()
+  const defaults = (await call('describe', {})).body.value.config
+  assert.equal(defaults.includeResult, true)
+  assert.equal(defaults.includeArtifacts, false)
+  assert.equal(defaults.maxPromptChars, 12000)
+  assert.equal(defaults.maxReplyChars, 4000)
+  assert.equal(defaults.maxMessageAgeMinutes, 30)
+  assert.equal(defaults.retentionDays, 7)
+  const patch = { includeResult: false, includeArtifacts: true, maxPromptChars: 20000,
+    maxReplyChars: 6000, maxMessageAgeMinutes: 1440, retentionDays: 90 }
+  assert.equal((await call('save', patch)).status, 200)
+  assert.deepEqual(calls.patches.at(-1), patch)
+  const saved = (await call('describe', {})).body.value.config
+  for (const [key, value] of Object.entries(patch)) assert.equal(saved[key], value)
+  assert.equal((await call('save', { includeResult: true, includeArtifacts: false })).status, 200)
+  assert.equal(env.config.includeResult, true)
+  assert.equal(env.config.includeArtifacts, false)
+})
+
+test('menu choices expose the catalog, persist canonically and read back without mutating other fields', async () => {
+  const { call, calls, env } = fixture()
+  const initial = (await call('describe', {})).body.value
+  assert.deepEqual(initial.config.menuCommands, DEFAULT_MENU_COMMANDS)
+  assert.equal(initial.menu.maxNodes, 10)
+  assert.equal(initial.menu.options.length, 10)
+  assert.equal(initial.menu.groups.length, 3)
+  const before = structuredClone(env.config)
+  assert.equal((await call('save', { menuCommands: ['dsh_notify_off', 'dsh_status'] })).status, 200)
+  assert.deepEqual(calls.patches.at(-1), { menuCommands: ['dsh_status', 'dsh_notify_off'] })
+  assert.deepEqual((await call('describe', {})).body.value.config.menuCommands, ['dsh_status', 'dsh_notify_off'])
+  assert.deepEqual(env.config, { ...before, menuCommands: ['dsh_status', 'dsh_notify_off'] })
+  assert.equal((await call('save', { menuCommands: [] })).status, 200)
+  assert.deepEqual((await call('describe', {})).body.value.config.menuCommands, [])
+  assert.deepEqual(calls.secrets, [])
+})
+
+test('invalid or oversized menu selections reject the entire patch before persistence', async () => {
+  const { call, calls, env } = fixture()
+  const before = structuredClone(env.config)
+  for (const menuCommands of [null, '', {}, true, [null], [1], ['unknown'], ['__proto__'], ['dsh_help', 'dsh_help'], MENU_OPTIONS.map(item => item.key)]) {
+    const result = await call('save', { domain: 'lark', includeArtifacts: true, menuCommands })
+    assert.equal(result.status, 400, JSON.stringify(menuCommands))
+    assert.match(result.body.message, /菜单/)
+  }
+  assert.deepEqual(env.config, before)
+  assert.deepEqual(calls.patches, [])
+})
+
+test('advanced settings accept boundary integers and reject invalid patches atomically', async () => {
+  const { call, calls, env } = fixture()
+  const fields = [['maxPromptChars', 100, 20000], ['maxReplyChars', 1000, 6000],
+    ['maxMessageAgeMinutes', 1, 1440], ['retentionDays', 1, 90]]
+  for (const [name, min, max] of fields) {
+    for (const value of [min, max]) {
+      assert.equal((await call('save', { [name]: value })).status, 200)
+      assert.equal(calls.patches.at(-1)[name], value)
+    }
+  }
+  calls.patches.length = 0
+  const before = structuredClone(env.config)
+  for (const [name, min, max] of fields) {
+    for (const value of [min - 1, max + 1, min + 0.5, String(min), null, true, [min], {}, Number.MAX_SAFE_INTEGER + 1]) {
+      const result = await call('save', { domain: 'lark', enabled: true, includeArtifacts: true, [name]: value })
+      assert.equal(result.status, 400, `${name} must reject ${JSON.stringify(value)}`)
+      assert.match(result.body.message, new RegExp(name))
+    }
+  }
+  assert.deepEqual(calls.patches, [])
+  assert.deepEqual(env.config, before, 'a rejected patch never changes earlier valid fields')
+})
+
+test('boolean settings reject coercion without partially saving valid fields', async () => {
+  const { call, calls, env } = fixture()
+  const before = structuredClone(env.config)
+  for (const name of ['includeArtifacts', 'includeResult', 'notifyFailures', 'enabled']) {
+    for (const value of ['true', 'false', 0, 1, null, [], {}]) {
+      assert.equal((await call('save', { domain: 'lark', maxReplyChars: 5000, [name]: value })).status, 400,
+        `${name} must reject ${JSON.stringify(value)}`)
+    }
+  }
+  assert.deepEqual(calls.patches, [])
+  assert.deepEqual(env.config, before)
 })
 
 test('manual confirm stores the secret as a credential and never in config', async () => {

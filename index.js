@@ -22,6 +22,8 @@ import { createBridge, BRIDGE_PREFIX } from './lib/settings.js'
 import { randomUUID } from 'node:crypto'
 import { configRevision } from './lib/config-state.js'
 import { permissionCatalog } from './lib/permissions.js'
+import { createLogBuffer } from './lib/logs.js'
+import { DEFAULT_MENU_COMMANDS, MENU_OPTIONS } from './lib/menu.js'
 
 export const name = 'feishu-bot'
 export const inject = ['credentials', 'storageDomain', 'sessionProjections', 'sessionController', 'sessionQuery', 'workingDirectory']
@@ -39,8 +41,10 @@ export const Config = Schema.object({
   allowedChatIds: Schema.array(Schema.string()).default([]).description('为空时仅允许白名单用户私聊；非空时仅允许列出的聊天，包括仍需使用的私聊 chat_id。'),
   workspaceRoots: Schema.array(Schema.string()).default([]).description('允许选择及访问的现有工作目录根路径。支持绝对路径与 ~/；子目录也允许，符号链接须位于允许范围内。'),
   defaultPermissionMode: Schema.string().default('').description('飞书新建会话的权限模式。留空沿用 DSH 默认；从设置页选择当前 DSH 支持的模式。已有会话通过 /dsh mode 修改。'),
+  menuCommands: Schema.array(Schema.union(MENU_OPTIONS.map(option => option.key))).default([...DEFAULT_MENU_COMMANDS]).description('飞书原生命令菜单中显示的命令。空列表关闭菜单；在设置页选择后保存，再安装或更新菜单并发布应用版本。'),
   defaultNotify: Schema.union(['watched', 'all', 'off']).default('all').description('新聊天默认订阅：all 为授权目录内全部普通会话（默认），watched 为选择或提交过的会话，off 为关闭；已有聊天用飞书菜单或 /dsh notify 修改。'),
-  includeResult: Schema.boolean().default(true).description('任务完成时同步最终助手回答；关闭后仅同步状态。'),
+  includeResult: Schema.boolean().default(true).description('任务完成时同步最终助手回答，并允许全文查看和下载。'),
+  includeArtifacts: Schema.boolean().default(false).description('自动回传会话明确交付的文件或图片产物；默认关闭，与最终助手回答同步独立。'),
   notifyFailures: Schema.boolean().default(true).description('任务出错、停止、受阻或达到输出上限时也通知。'),
   maxPromptChars: Schema.number().step(1).min(100).max(20000).default(12000).description('入站消息最大字符数，超出时忽略。'),
   maxReplyChars: Schema.number().step(1).min(1000).max(6000).default(4000).description('单条推送最大字符数，长结果截断并提示在 DSH 查看。'),
@@ -106,8 +110,10 @@ function normalize(value) {
     allowedChatIds: (Array.isArray(input.allowedChatIds) ? input.allowedChatIds : []).filter(id => typeof id === 'string' && id.trim()).map(id => id.trim()),
     workspaceRoots: roots.length > 0 ? roots : input.allowHome === true ? [homedir()] : [],
     defaultPermissionMode: typeof input.defaultPermissionMode === 'string' ? input.defaultPermissionMode.trim() : '',
+    menuCommands: Array.isArray(input.menuCommands) ? [...input.menuCommands] : [...DEFAULT_MENU_COMMANDS],
     defaultNotify: ['watched', 'all', 'off'].includes(input.defaultNotify) ? input.defaultNotify : 'all',
     includeResult: input.includeResult !== false,
+    includeArtifacts: input.includeArtifacts === true,
     notifyFailures: input.notifyFailures !== false,
     maxPromptChars: Number.isSafeInteger(input.maxPromptChars) ? Math.min(Math.max(input.maxPromptChars, 100), 20000) : 12000,
     maxReplyChars: Number.isSafeInteger(input.maxReplyChars) ? Math.min(Math.max(input.maxReplyChars, 1000), 6000) : 4000,
@@ -133,6 +139,8 @@ export async function apply(ctx, rawConfig) {
 /** Kept separate so the exported `apply` stays a plain (Cordis-visible) function. */
 async function start(ctx, config) {
   const instanceId = randomUUID()
+  const logs = createLogBuffer(ctx)
+  ctx.logger.info('飞书机器人插件已加载。')
   let stopped = false
   let transport, bridge, projection
   let running = false
@@ -186,6 +194,7 @@ async function start(ctx, config) {
     dshVersion: () => versions.dsh || '未知',
     credentials: ctx.credentials,
     logger: ctx.logger,
+    logs,
     setup,
     domainState,
     project: () => {
@@ -327,7 +336,7 @@ async function start(ctx, config) {
         const answer = state.completed.find(item => item.seq === event.seq)
         void bridge.completed({ ...base, turn: event.data.turn, reason: event.data.reason.kind, text: answer?.text ?? '' })
           .catch(() => ctx.logger.warn('飞书完成通知入队失败，请在 DSH 查看本次结果。'))
-      } else if (event.type === 'deliverables/presented') {
+      } else if (event.type === 'deliverables/presented' && config.includeArtifacts) {
         void bridge.presented({ ...base, turn: event.data.turn, files: event.data.files })
           .catch(() => ctx.logger.warn('飞书产物回传入队失败，请在 DSH 查看已交付文件。'))
       } else if (event.type === 'user/message' && userMessage?.seq === event.seq && Number.isSafeInteger(userMessage.turn)) {

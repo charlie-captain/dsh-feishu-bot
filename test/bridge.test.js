@@ -326,8 +326,13 @@ test('session browsing batches only visible titles and preserves choices across 
   assert.match(f.sent.at(-1).text, /第 1\/7 页[\s\S]*Batch session-alpha/)
   const expectedChoices = allowed.slice(0, 20).map(row => row.sessionId)
   assert.deepEqual(f.bridge.binding(f.sent.at(-1)).sessions, expectedChoices)
-  await f.bridge.acceptCard(cardEvent(f, f.sent.at(-1), action => action.name === 'sessions' && action.page === 1, 'titles-next-page'))
+  const sessionsCard = f.sent.at(-1)
+  const sentBeforePage = f.sent.length
+  await f.bridge.acceptCard(cardEvent(f, sessionsCard, action => action.name === 'sessions' && action.page === 1, 'titles-next-page'))
   await f.bridge.drain()
+  assert.equal(f.sent.length, sentBeforePage, 'paging updates the existing card instead of sending another card')
+  assert.equal(f.updates.at(-1).messageId, sessionsCard.messageId)
+  assert.match(f.updates.at(-1).text, /第 2\/7 页/)
   assert.deepEqual(batches[1], allowed.slice(6, 12).map(row => row.sessionId))
   assert.equal(batches.flat().length, 12, 'two pages must not read the remaining cold logs')
   assert.deepEqual(f.bridge.binding(f.sent.at(-1)).sessions, expectedChoices)
@@ -536,7 +541,7 @@ test('workspace repair failure leaves ordinary commands available and retries wi
     return attach(sessionId)
   }
   await f.send('/dsh status')
-  assert.match(f.sent.at(-1).text, /连接：connected/)
+  assert.match(f.sent.at(-1).text, /\*\*连接\*\*　已连接/)
   assert.equal(attempts, 1)
   await f.bridge.drain()
   assert.equal(attempts, 1)
@@ -674,7 +679,7 @@ test('binding repair retries transient attachment with backoff while preserving 
   }
   await f.send('/dsh status')
   assert.equal(attempts, 1)
-  assert.match(f.sent.at(-1).text, /连接：connected/)
+  assert.match(f.sent.at(-1).text, /\*\*连接\*\*　已连接/)
   assert.equal(f.bridge.binding(target).workspaceLinkedSessionId, undefined)
   await f.bridge.drain()
   assert.equal(attempts, 1)
@@ -891,7 +896,7 @@ test('new chats default to all web completions while an existing off policy surv
   await f.send('/dsh notify off')
   f.config.defaultNotify = 'watched'
   await f.send('/dsh status')
-  assert.match(f.sent.at(-1).text, /通知：off/)
+  assert.match(f.sent.at(-1).text, /\*\*通知\*\*　已关闭/)
   await f.bridge.completed({ sessionId: 'session-alpha', cwd: f.project, seq: 201, turn: 2, reason: 'completed', text: 'must stay muted' })
   await f.bridge.drain()
   assert.equal(f.sent.filter(item => item.notification).length, 1)
@@ -1082,11 +1087,13 @@ test('native menu first contact routes by open_id then preserves numbered choice
   await restarted.accept(f.event('/dsh use 1'))
   await restarted.drain()
   assert.equal(restarted.binding({ chatId: 'oc_personal', userId: 'ou_owner', chatType: 'p2p' }).sessionId, 'session-alpha')
+  f.ctx.sessionQuery.readTitle = async () => ({ title: '项目对话' })
   await restarted.acceptMenu(menuEvent(f, 'dsh_status'))
   await restarted.drain()
   assert.equal(f.sent.at(-1).receiveIdType, 'chat_id')
   assert.equal(f.sent.at(-1).receiveId, 'oc_personal')
-  assert.match(f.sent.at(-1).text, /当前对话：session-alpha/)
+  assert.match(f.sent.at(-1).text, /\*\*对话\*\*　项目对话/)
+  assert.doesNotMatch(f.sent.at(-1).text, /当前对话：|session-alpha/)
   await restarted.completed({ sessionId: 'session-alpha', cwd: f.project, seq: 203, turn: 1, reason: 'completed', text: 'one completion' })
   await restarted.drain()
   assert.equal(f.sent.filter(item => item.notification).length, 1, 'the durable menu alias is never a second notification subscriber')
@@ -1294,10 +1301,24 @@ test('status counts an alias outbox retry in its canonical personal chat', async
   await f.bridge.acceptMenu(menuEvent(f, 'dsh_sessions'))
   await f.bridge.drain()
   await f.send('/dsh status')
-  assert.match(f.sent.at(-1).text, /待推送：1/)
+  assert.match(f.sent.at(-1).text, /\*\*消息推送\*\*　待发送 1 条 · 待更新 0 条 · 失败 0 条/)
   assert.equal(tableValues(f.domain.table('outbox')).filter(item => item.status === 'pending').length, 1)
 })
 
+test('status distinguishes pending sends from updates to delivered task cards', async t => {
+  const f = await fixture(t)
+  const target = { chatId: 'oc_personal', userId: 'ou_owner', chatType: 'p2p' }
+  const common = { ...target, createdAt: f.now(), attempts: 0, nextAt: f.now() + 60_000, status: 'pending', text: 'queued' }
+  await f.domain.table('outbox').put('pending-send', { ...common, id: 'pending-send' })
+  await f.domain.table('outbox').put('pending-update', {
+    ...common, id: 'pending-update', sessionId: 'session-alpha', messageId: 'om_existing_card', card: {}, revision: 2, sentRevision: 1,
+    live: { phase: 'tool', title: 'Run task', cwd: f.project, startedAt: f.now(), updatedAt: f.now() },
+  })
+  await f.send('/dsh status')
+  const status = f.sent.at(-1).text
+  assert.match(status, /\*\*消息推送\*\*　待发送 1 条 · 待更新 1 条 · 失败 0 条/)
+  assert.match(status, /进行中的任务会持续更新原卡片；执行期间可能持续显示待更新/)
+})
 
 for (const withExistingAttempt of [false, true]) test(`restored duplicate completion targets deliver once and preserve prior attempts (${withExistingAttempt})`, async t => {
   const f = await fixture(t)
@@ -1389,9 +1410,17 @@ test('native menus and control buttons work with zero model calls', async t => {
   f.transport.send = async (record, uuid) => ({ messageId: await send(record, uuid), chatId: 'oc_personal' })
   await f.send('/dsh use session-alpha')
   for (const key of Object.keys(MENU_COMMANDS)) {
+    const identity = { chatId: 'oc_personal', userId: 'ou_owner', chatType: 'p2p' }
+    const notifyBefore = f.bridge.binding(identity).notify
     assert.equal((await f.bridge.acceptMenu(menuEvent(f, key))).accepted, true, key)
     await f.bridge.drain()
     assert.equal(prompt.mock.callCount(), 0, key)
+    if (key === 'dsh_notify') {
+      assert.equal(f.bridge.binding(identity).notify, notifyBefore, 'opening notification choices does not change the policy')
+      const panel = f.sent.at(-1)
+      assert.match(panel.card.header.title.content, /通知设置/)
+      assert.deepEqual(Object.values(panel.actions).filter(action => action.name === 'notify').map(action => action.argument).sort(), ['all', 'off', 'watched'])
+    }
   }
   const click = async (predicate, id) => {
     assert.equal((await f.bridge.acceptCard(cardEvent(f, f.sent.at(-1), predicate, id))).toast.type, 'success')
@@ -1568,6 +1597,20 @@ test('task cards show the session title before the latest task and refresh on la
   assert.equal(f.updates.at(-1).live.title, '网页里补充的最新问题')
   assert.equal(f.updates.at(-1).live.sessionTitle, 'Title session-alpha')
   assert.ok(f.updates.at(-1).card.body.elements[0].content.includes('**当前任务**　网页里补充的最新问题'))
+  f.ctx.sessionQuery.readTitle = async () => ({ title: '项目对话' })
+  await f.send('/dsh status')
+  const status = f.sent.at(-1)
+  const statusText = status.card.body.elements[0].content
+  assert.match(status.card.header.title.content, /项目对话/)
+  assert.doesNotMatch(JSON.stringify(status.card), /session-alpha/)
+  assert.match(statusText, /\*\*当前任务\*\*　网页里补充的最新问题/)
+  assert.match(statusText, /\*\*当前工具\*\*　read/)
+  assert.match(statusText, /\*\*进度\*\*/)
+  assert.match(statusText, /\*\*权限模式\*\*/)
+  assert.match(statusText, /\*\*连接\*\*　已连接/)
+  assert.match(statusText, /\*\*通知\*\*/)
+  assert.match(statusText, /\*\*消息推送\*\*/)
+  f.ctx.sessionQuery.readTitle = async sessionId => ({ title: `Title ${sessionId}` })
   await f.bridge.completed({ ...progressEvent(f, 'turn/end', 4), reason: 'completed', userText: '网页里补充的最新问题', text: '旧轮结果' })
   await f.bridge.drain()
   await f.bridge.progress(progressEvent(f, 'turn/start', 5, { turn: 2 }))
@@ -1609,14 +1652,19 @@ test('session renames refresh separately from the task and tool events retain th
   assert.ok(updated.card.body.elements[0].content.startsWith('**对话**　重命名后的对话\n**当前任务**　继续处理最新任务\n'))
 })
 
-test('a missing session title falls back to its id while retaining the latest task', async t => {
+test('a missing session title uses a friendly label while retaining the latest task', async t => {
   const f = await fixture(t)
   f.ctx.sessionQuery.readTitle = async () => { throw new Error('temporary title read failure') }
   await f.send('/dsh use session-alpha'); await f.send('仍然显示这个任务')
   const receipt = f.sent.at(-1)
   assert.equal(receipt.live.sessionTitle, 'session-alpha')
   assert.equal(receipt.live.title, '仍然显示这个任务')
-  assert.ok(receipt.card.body.elements[0].content.startsWith('**对话**　session-alpha\n**当前任务**　仍然显示这个任务\n'))
+  assert.doesNotMatch(JSON.stringify(receipt.card), /session-alpha/)
+  assert.ok(receipt.card.body.elements[0].content.startsWith('**对话**　未命名对话\n**当前任务**　仍然显示这个任务\n'))
+  await f.send('/dsh status')
+  const status = f.sent.at(-1)
+  assert.match(status.text, /\*\*对话\*\*　标题暂不可用/)
+  assert.doesNotMatch(JSON.stringify(status.card), /session-alpha/)
 })
 
 test('a failed title read during completion keeps the card conversation title and task', async t => {
@@ -1705,7 +1753,51 @@ test('task lifecycle edits one card, keeps approval while tools finish, and reus
   assert.equal(f.domain.table('completions').get(stableUuid('completion:session-alpha:6')).text, '第一轮结果')
 })
 
-test('task errors update the same conversation card across later turns', async t => {
+test('queued Feishu tasks keep separate native quote anchors across Web turns and restart', async t => {
+  const f = await fixture(t)
+  await f.send('/dsh use session-alpha')
+  assert.equal(f.sent.at(-1).replyToMessageId, 'om_input_1', 'commands quote the real inbound message too')
+  await f.send('task A'); const first = f.sent.at(-1)
+  await f.send('task B'); const second = f.sent.at(-1)
+  assert.notEqual(first.id, second.id)
+  assert.equal(first.replyToMessageId, 'om_input_2')
+  assert.equal(second.replyToMessageId, 'om_input_3')
+
+  // The Host emits turn/start then claims the exact request synchronously.
+  const webStart = f.bridge.progress(progressEvent(f, 'turn/start', 1))
+  f.bridge.claimed({ sessionId: 'session-alpha', requestId: 'web-request', turn: 1 })
+  await webStart
+  await f.bridge.completed({ ...progressEvent(f, 'turn/end', 2), reason: 'completed', text: 'Web answer' })
+  await f.bridge.drain()
+  const web = f.sent.at(-1)
+  assert.equal(web.replyToMessageId, undefined, 'Web work cannot quote a queued Feishu message')
+  assert.equal(f.domain.table('outbox').get(first.id).live.phase, 'queued')
+  assert.equal(f.domain.table('outbox').get(second.id).live.phase, 'queued')
+
+  const firstStart = f.bridge.progress(progressEvent(f, 'turn/start', 3, { turn: 2 }))
+  f.bridge.claimed({ sessionId: 'session-alpha', requestId: f.prompts[0].requestId, turn: 2 })
+  await firstStart
+  await f.bridge.completed({ ...progressEvent(f, 'turn/end', 4, { turn: 2 }), reason: 'completed', text: 'answer A' })
+  await f.bridge.drain()
+  assert.equal(f.updates.at(-1).messageId, first.messageId)
+  assert.equal(f.updates.at(-1).replyToMessageId, first.replyToMessageId)
+  assert.equal(f.domain.table('outbox').get(second.id).live.phase, 'queued')
+
+  const secondStart = f.bridge.progress(progressEvent(f, 'turn/start', 5, { turn: 3 }))
+  f.bridge.claimed({ sessionId: 'session-alpha', requestId: f.prompts[1].requestId, turn: 3 })
+  await secondStart
+  await f.bridge.close()
+  const restarted = f.makeBridge()
+  await restarted.completed({ ...progressEvent(f, 'turn/end', 6, { turn: 3 }), reason: 'completed', text: 'answer B' })
+  await restarted.drain()
+  const completed = f.domain.table('outbox').get(second.id)
+  assert.equal(completed.messageId, second.messageId)
+  assert.equal(completed.replyToMessageId, second.replyToMessageId)
+  assert.equal(completed.live.result, 'answer B')
+  assert.equal(f.domain.table('outbox').get(first.id).live.result, 'answer A')
+})
+
+test('task errors retain their own receipt and new messages receive a new quoted card', async t => {
   const f = await fixture(t)
   await f.send('/dsh sessions'); await f.send('/dsh use 1'); await f.send('first task')
   const card = f.sent.at(-1)
@@ -1719,14 +1811,18 @@ test('task errors update the same conversation card across later turns', async t
   assert.match(f.updates.at(-1).card.header.title.content, /任务出错/)
 
   await f.send('second task')
-  assert.equal(f.sent.length, sentCount)
-  assert.equal(f.updates.at(-1).messageId, card.messageId)
+  const second = f.sent.at(-1)
+  assert.equal(f.sent.length, sentCount + 1)
+  assert.notEqual(second.messageId, card.messageId)
+  assert.notEqual(second.replyToMessageId, card.replyToMessageId)
+  f.bridge.claimed({ sessionId: 'session-alpha', requestId: f.prompts[1].requestId, turn: 2 })
   await f.bridge.progress(progressEvent(f, 'turn/start', 3, { turn: 2, userText: 'second task' }))
   await f.bridge.completed({ ...progressEvent(f, 'turn/end', 4, { turn: 2 }), reason: 'error', text: '' })
   await f.bridge.drain()
-  assert.equal(f.sent.length, sentCount)
-  assert.equal(f.updates.at(-1).messageId, card.messageId)
+  assert.equal(f.sent.length, sentCount + 1)
+  assert.equal(f.updates.at(-1).messageId, second.messageId)
   assert.equal(f.updates.at(-1).live.phase, 'error')
+  assert.equal(f.domain.table('outbox').get(card.id).live.phase, 'error')
 })
 
 test('new revision during initial send survives the receipt and is patched without a second create', async t => {
@@ -2433,9 +2529,12 @@ test('full answers survive restart, paginate from the fixed result and download 
   assert.match(page1.text, /完整答案/)
   assert.equal(page1.resultContent, true)
   await f.send('/dsh use session-bravo')
+  const sentBeforeResultPage = f.sent.length
   await resumed.acceptCard(cardEvent(f, page1, action => action.name === 'result' && action.page === 1, 'result_next'))
   await resumed.drain()
-  const page2 = f.sent.at(-1)
+  assert.equal(f.sent.length, sentBeforeResultPage, 'result paging updates the existing answer card')
+  const page2 = f.updates.at(-1)
+  assert.equal(page2.messageId, page1.messageId)
   assert.equal(page2.sessionId, 'session-alpha', 'old result pages keep their exact session after selection changes')
   assert.match(page2.text, /第 2\//)
   const { uploads } = snapshotTransport({ ...f, bridge: resumed })
@@ -2485,6 +2584,7 @@ test('upgrading old result rows never labels their clipped text as a complete an
 
 test('native artifact delivery persists an upload receipt and retries with the same UUID and snapshot', async t => {
   const f = await fixture(t)
+  f.config.includeArtifacts = true
   await f.send('/dsh use session-alpha')
   const { uploads } = snapshotTransport(f)
   let source = 'original file bytes', snapshots = 0
@@ -2520,8 +2620,9 @@ test('native artifact delivery persists an upload receipt and retries with the s
   assert.equal(f.prompts.length, 0)
 })
 
-test('only explicit presented artifacts are returned and pending files respect revoked roots and results', async t => {
+test('only explicit presented artifacts are returned and pending files respect revoked roots and artifact consent', async t => {
   const f = await fixture(t)
+  f.config.includeArtifacts = true
   await f.send('/dsh use session-alpha')
   await f.bridge.completed({ sessionId: 'session-alpha', cwd: f.project, seq: 3, turn: 1, reason: 'completed', text: `[local](<${f.project}/secret.txt>)` })
   await f.bridge.drain()
@@ -2529,14 +2630,132 @@ test('only explicit presented artifacts are returned and pending files respect r
   const { uploads } = snapshotTransport(f)
   f.bridge.media.snapshotFile = async file => ({ ...await f.bridge.media.snapshotBytes(Buffer.from('bytes'), path.basename(file.path)), sourcePath: file.path })
   await f.bridge.presented({ sessionId: 'session-alpha', cwd: f.project, seq: 4, turn: 1, files: [{ path: 'declared.txt' }] })
-  f.config.includeResult = false
+  f.config.includeArtifacts = false
   await f.bridge.processOutbox()
   assert.equal(uploads.length, 0)
-  f.config.includeResult = true
+  f.config.includeArtifacts = true
   await f.bridge.presented({ sessionId: 'session-alpha', cwd: f.project, seq: 5, turn: 1, files: [{ path: 'second.txt' }] })
   f.config.workspaceRoots = []
   await f.bridge.processOutbox()
   assert.equal(uploads.length, 0)
+})
+
+for (const includeResult of [false, true]) {
+  for (const includeArtifacts of [false, true]) {
+    test(`answer sync (${includeResult}) and automatic artifacts (${includeArtifacts}) stay independent`, async t => {
+      const f = await fixture(t)
+      Object.assign(f.config, { includeResult, includeArtifacts })
+      await f.send('/dsh use session-alpha')
+      const { uploads } = snapshotTransport(f)
+      f.bridge.media.snapshotFile = async file => ({
+        ...await f.bridge.media.snapshotBytes(Buffer.from(file.path), path.basename(file.path)),
+        kind: file.path.endsWith('.png') ? 'image' : 'file', sourcePath: file.path,
+      })
+      await f.bridge.completed({ sessionId: 'session-alpha', cwd: f.project, seq: 10, turn: 1,
+        reason: 'completed', text: 'unique final assistant answer' })
+      await f.bridge.presented({ sessionId: 'session-alpha', cwd: f.project, seq: 11, turn: 1,
+        files: [{ path: 'report.pdf' }, { path: 'preview.png' }] })
+      await f.bridge.drain()
+      assert.equal(f.sent.some(record => record.text.includes('unique final assistant answer')), includeResult)
+      assert.equal(uploads.length, includeArtifacts ? 2 : 0)
+      const artifacts = f.sent.filter(record => record.artifactContent)
+      assert.equal(artifacts.length, includeArtifacts ? 2 : 0)
+      assert.ok(artifacts.every(record => !record.resultContent))
+      if (includeArtifacts) assert.deepEqual(artifacts.map(record => record.media.kind), ['file', 'image'])
+      const result = tableValues(f.domain.table('completions')).find(record => record.kind !== 'artifacts')
+      assert.equal(result.text, includeResult ? 'unique final assistant answer' : '')
+    })
+  }
+}
+
+test('missing artifact consent ignores declarations before any snapshot or queue admission', async t => {
+  const f = await fixture(t)
+  delete f.config.includeArtifacts
+  await f.send('/dsh use session-alpha')
+  let snapshots = 0
+  f.bridge.media.snapshotFile = async () => { snapshots++; throw new Error('must not read files') }
+  await f.bridge.presented({ sessionId: 'session-alpha', cwd: f.project, seq: 12, turn: 1, files: [{ path: 'private.pdf' }] })
+  assert.equal(snapshots, 0)
+  assert.equal(tableValues(f.domain.table('completions')).filter(record => record.kind === 'artifacts').length, 0)
+  assert.equal(tableValues(f.domain.table('outbox')).filter(record => record.artifactContent || record.media).length, 0)
+})
+
+test('restored artifact jobs stop before snapshots when consent has been disabled', async t => {
+  const f = await fixture(t)
+  f.config.includeArtifacts = true
+  await f.send('/dsh use session-alpha')
+  f.bridge.notifyArtifacts = async () => { throw new Error('interrupted before artifact snapshot') }
+  await f.bridge.presented({ sessionId: 'session-alpha', cwd: f.project, seq: 13, turn: 1, files: [{ path: 'private.pdf' }] })
+  const job = tableValues(f.domain.table('completions')).find(record => record.kind === 'artifacts')
+  assert.equal(job.status, 'pending')
+  await f.bridge.close()
+  delete f.config.includeArtifacts
+  f.advance(3000)
+  const resumed = f.makeBridge()
+  let snapshots = 0
+  resumed.media.snapshotFile = async () => { snapshots++; throw new Error('must not read files') }
+  await resumed.processCompletions()
+  assert.equal(snapshots, 0)
+  assert.equal(f.domain.table('completions').get(job.id).status, 'done')
+  assert.equal(tableValues(f.domain.table('outbox')).filter(record => record.artifactContent || record.media).length, 0)
+})
+
+test('tagged and legacy artifact queues respect consent after restart, independently of results', async t => {
+  for (const legacy of [false, true]) {
+    for (const notice of [false, true]) {
+      for (const includeArtifacts of [false, true]) {
+        const f = await fixture(t)
+        f.config.includeArtifacts = true
+        await f.send('/dsh use session-alpha')
+        const { uploads } = snapshotTransport(f)
+        f.bridge.media.snapshotFile = async file => {
+          if (notice) throw new InputError('artifact unavailable')
+          // Old snapshot receipts can omit sourcePath; their fan-out ID still
+          // distinguishes them from explicit full-answer Markdown downloads.
+          return f.bridge.media.snapshotBytes(Buffer.from('artifact bytes'), path.basename(file.path))
+        }
+        await f.bridge.presented({ sessionId: 'session-alpha', cwd: f.project, seq: 14, turn: 1, files: [{ path: 'report.pdf' }] })
+        const row = tableValues(f.domain.table('outbox')).find(record => record.artifactContent)
+        assert.ok(row)
+        assert.equal(row.resultContent, undefined)
+        if (legacy) {
+          delete row.artifactContent
+          Object.assign(row, { resultContent: true, notification: false })
+          await f.domain.table('outbox').put(row.id, row)
+        }
+        await f.bridge.close()
+        f.config.includeResult = false
+        if (includeArtifacts) f.config.includeArtifacts = true
+        else delete f.config.includeArtifacts
+        const resumed = f.makeBridge()
+        let reads = 0
+        resumed.media.readSnapshot = async media => { reads++; return f.bridge.media.readSnapshot(media) }
+        await resumed.processOutbox()
+        assert.equal(reads, includeArtifacts && !notice ? 1 : 0)
+        assert.equal(uploads.length, includeArtifacts && !notice ? 1 : 0)
+        assert.equal(f.sent.some(record => record.id === row.id), includeArtifacts)
+        assert.equal(f.domain.table('outbox').get(row.id).status, includeArtifacts ? 'sent' : 'failed')
+      }
+    }
+  }
+})
+
+test('disabling artifact consent while reading a snapshot prevents its upload', async t => {
+  const f = await fixture(t)
+  f.config.includeArtifacts = true
+  await f.send('/dsh use session-alpha')
+  const { uploads } = snapshotTransport(f)
+  f.bridge.media.snapshotFile = file => f.bridge.media.snapshotBytes(Buffer.from('bytes'), path.basename(file.path))
+  const read = f.bridge.media.readSnapshot
+  f.bridge.media.readSnapshot = async media => {
+    const bytes = await read(media)
+    f.config.includeArtifacts = false
+    return bytes
+  }
+  await f.bridge.presented({ sessionId: 'session-alpha', cwd: f.project, seq: 15, turn: 1, files: [{ path: 'report.pdf' }] })
+  await f.bridge.processOutbox()
+  assert.equal(uploads.length, 0)
+  assert.equal(f.sent.filter(record => record.artifactContent).length, 0)
 })
 
 function inputMediaServices(f) {
@@ -2676,9 +2895,10 @@ test('revoking input access during a resource download prevents both staging and
   assert.equal(f.prompts.length, 0)
 })
 
-test('artifact upload rechecks workspace permission and subscriptions before native send', async t => {
-  for (const revoke of ['roots', 'subscription']) {
+test('artifact upload rechecks workspace permission, subscriptions and artifact consent before native send', async t => {
+  for (const revoke of ['roots', 'subscription', 'artifacts']) {
     const f = await fixture(t)
+    f.config.includeArtifacts = true
     await f.send('/dsh use session-alpha')
     const { uploads } = snapshotTransport(f)
     f.bridge.media.snapshotFile = async file => ({ ...await f.bridge.media.snapshotBytes(Buffer.from('bytes'), path.basename(file.path)), sourcePath: file.path })
@@ -2686,6 +2906,7 @@ test('artifact upload rechecks workspace permission and subscriptions before nat
     f.transport.uploadMedia = async value => {
       const result = await upload(value)
       if (revoke === 'roots') f.config.workspaceRoots = []
+      else if (revoke === 'artifacts') f.config.includeArtifacts = false
       else await f.bridge.saveBinding({ ...f.bridge.binding({ userId: 'ou_owner', chatId: 'oc_personal', chatType: 'p2p' }), notify: 'off' })
       return result
     }
@@ -2858,7 +3079,16 @@ test('session control commands route through the bridge with scoped buttons and 
   await f.send('/dsh sessions')
   await f.send('/dsh use 1')
 
-  await f.send('/dsh model')
+  await f.bridge.acceptMenu(menuEvent(f, 'dsh_model', 'model-settings-menu'))
+  await f.bridge.drain()
+  assert.equal(f.sent.at(-1).replyToMessageId, undefined, 'a menu callback id is not a Feishu message id')
+  assert.match(f.sent.at(-1).text, /session-alpha[\s\S]*DeepSeek Chat/)
+  await f.send('菜单')
+  const home = f.sent.at(-1)
+  await f.bridge.acceptCard(cardEvent(f, home, action => action.name === 'model', 'model-settings-navigation'))
+  await f.bridge.drain()
+  assert.equal(f.sent.at(-1).replyToMessageId, undefined, 'card callback ids are never quote targets')
+  await f.send('模型设置')
   const panel = f.sent.at(-1)
   assert.match(panel.text, /DeepSeek Chat/)
   assert.doesNotMatch(panel.text, /ECONNREFUSED|sk-secret-value/, 'catalog failures are summarised, never echoed with credentials')

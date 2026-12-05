@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as lark from '@larksuiteoapi/node-sdk'
-import { messageCard, taskCard, interactionCard, parseCardEvent, truncateMarkdown } from '../lib/cards.js'
+import { messageCard, taskCard, interactionCard, parseCardEvent, truncateMarkdown, NAVIGATION } from '../lib/cards.js'
 
 const now = 1_800_000_000_000
 const config = { appId: 'cli_test', maxMessageAgeMinutes: 30 }
@@ -24,6 +24,16 @@ test('cards use native buttons with only opaque action ids and stable server map
   assert.deepEqual(first.actions[behavior.value.dsh_action], { name: 'use', argument: 'session-123' })
   assert.doesNotMatch(JSON.stringify(behavior.value), /session-123|\/dsh/)
   assert.equal(first.card.body.elements.some(element => ['action', 'div', 'note'].includes(element.tag)), false)
+})
+
+test('the explicit control panel exposes a visible model settings button', () => {
+  const panel = messageCard('home', { groups: [NAVIGATION] })
+  const rows = panel.card.body.elements.filter(element => element.tag === 'column_set')
+  const buttons = rows.flatMap(row => row.columns.flatMap(column => column.elements))
+  const model = buttons.find(button => button.text.content === '模型设置')
+  assert.ok(model)
+  assert.deepEqual(panel.actions[model.behaviors[0].value.dsh_action], { name: 'model', argument: '' })
+  assert.equal(buttons.length, NAVIGATION.length)
 })
 
 test('ordinary messages and every task phase omit fixed menu buttons', () => {
@@ -88,10 +98,16 @@ test('task cards keep the session title above the latest task in every phase', (
     assert.ok(card.body.elements[0].content.startsWith('**对话**　项目 \\*对话\\*\n**当前任务**　最新的 \\[任务\\]\n**状态**　'), phase)
   }
   const { card } = taskCard('legacy', 'session-123', {
-    phase: 'thinking', title: '旧记录中的任务', cwd: '/project', startedAt: now, updatedAt: now,
+    phase: 'thinking', sessionTitle: 'session-123', title: '旧记录中的任务', cwd: '/project', startedAt: now, updatedAt: now,
   }, 2000)
-  assert.ok(card.header.title.content.endsWith(' · session-123'))
-  assert.ok(card.body.elements[0].content.startsWith('**对话**　session-123\n**当前任务**　旧记录中的任务\n'))
+  assert.ok(card.header.title.content.endsWith(' · 未命名对话'))
+  assert.ok(card.body.elements[0].content.startsWith('**对话**　未命名对话\n**当前任务**　旧记录中的任务\n'))
+  assert.doesNotMatch(JSON.stringify(card), /session-123/)
+  const anonymizedTask = taskCard('anonymized', 'session-123', {
+    phase: 'thinking', sessionTitle: '项目对话', title: 'session-123', cwd: '/project', startedAt: now, updatedAt: now,
+  }, 2000)
+  assert.ok(anonymizedTask.card.body.elements[0].content.includes('**当前任务**　项目对话'))
+  assert.doesNotMatch(JSON.stringify(anonymizedTask.card), /session-123/)
 })
 
 test('heartbeat time advances elapsed duration while preserving the age of real execution events', () => {
