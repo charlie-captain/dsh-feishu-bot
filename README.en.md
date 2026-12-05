@@ -66,7 +66,7 @@ npm ci --ignore-scripts
 
 In DSH, open **Plugin management → Add plugin** and select the cloned folder. Alternatively, ask your DSH agent to install the absolute folder path with the official `plugin_manager` tool's `install_bundle` action.
 
-The package name is `@local/dsh-feishu-bot`. An installation result of `application: applied` means it has been applied; if it reports `restart-required`, restart the current DSH Host. No frontend build or extra server is needed. Keep the source folder in place because a local installation may link directly to it.
+The package name is `@chavezayne/dsh-feishu-bot`. An installation result of `application: applied` means it has been applied; if it reports `restart-required`, restart the current DSH Host. No frontend build or extra server is needed. Keep the source folder in place because a local installation may link directly to it.
 
 ### 2. Create the Feishu app by scanning a code
 

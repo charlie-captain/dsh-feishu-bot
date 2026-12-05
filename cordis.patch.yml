@@ -1,5 +1,5 @@
 - insert:
     - id: local-feishu-bot
-      name: '@local/dsh-feishu-bot'
+      name: '@chavezayne/dsh-feishu-bot'
       config:
         enabled: false

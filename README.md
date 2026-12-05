@@ -66,7 +66,7 @@ npm ci --ignore-scripts
 
 在 DSH 的 **插件管理 → 添加插件** 中选择刚克隆的本地目录，也可以让当前 DSH agent 使用官方 `plugin_manager` 的 `install_bundle` 安装该目录的绝对路径。
 
-插件包名为 `@local/dsh-feishu-bot`。安装结果为 `application: applied` 时已应用；若返回 `restart-required`，重启当前 DSH Host。无需构建前端或运行额外服务器；本地安装可能直接链接源码目录，请保留它。
+插件包名为 `@chavezayne/dsh-feishu-bot`。安装结果为 `application: applied` 时已应用；若返回 `restart-required`，重启当前 DSH Host。无需构建前端或运行额外服务器；本地安装可能直接链接源码目录，请保留它。
 
 ### 2. 扫码创建飞书应用
 

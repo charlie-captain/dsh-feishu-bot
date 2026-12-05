@@ -1,7 +1,7 @@
 {
-  "name": "@local/dsh-feishu-bot",
+  "name": "@chavezayne/dsh-feishu-bot",
   "version": "0.2.2",
-  "private": true,
+  "private": false,
   "type": "module",
   "description": "Feishu bot bridge for DSH sessions, workspace selection and completion notifications",
   "license": "MIT",

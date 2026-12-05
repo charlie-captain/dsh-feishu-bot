@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
-const PACKAGE = '@local/dsh-feishu-bot'
+const PACKAGE = '@chavezayne/dsh-feishu-bot'
 const ROW_KEY = `${PACKAGE}#local-feishu-bot`
 
 function load() {

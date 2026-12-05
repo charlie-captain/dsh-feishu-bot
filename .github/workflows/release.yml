@@ -1,6 +1,8 @@
 name: Release package
 
 on:
+  push:
+    tags: ['v*']
   release:
     types: [published]
   workflow_dispatch:
@@ -14,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-package-${{ github.event.release.tag_name || inputs.tag }}
+  group: release-package-${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -24,7 +26,7 @@ jobs:
     permissions:
       contents: write
     env:
-      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
     steps:
       - name: Check out the release tag
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -53,6 +55,7 @@ jobs:
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
           import { createHash } from 'node:crypto';
+          import { execFileSync } from 'node:child_process';
           import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
           import { join } from 'node:path';
           const manifest = JSON.parse(readFileSync('package.json', 'utf8'));
@@ -70,7 +73,22 @@ jobs:
           const checksumFile = join(process.env.RUNNER_TEMP, 'SHA256SUMS.txt');
           const sha256 = createHash('sha256').update(readFileSync(archive)).digest('hex');
           writeFileSync(checksumFile, `${sha256}  ${pack.filename}\n`);
-          appendFileSync(process.env.GITHUB_ENV, `PACK_FILE=${archive}\nCHECKSUM_FILE=${checksumFile}\n`);
+          const notesFile = join(process.env.RUNNER_TEMP, 'RELEASE_NOTES.md');
+          writeFileSync(notesFile, [
+            `Feishu / Lark remote control bridge for DeepSeek Harness (DSH) — ${process.env.RELEASE_TAG}.`,
+            '',
+            'Includes session controls, status cards, approvals, questions, attachments, model switching, allowlists, and quiet hours.',
+            '',
+            'Validation: source syntax checks, the full automated test suite, archive contents, and isolated installation and Host import.',
+            'JavaScript is shipped directly; no compilation step is required. Live Feishu messaging was not exercised by this release workflow.',
+            '',
+            `Source commit: ${execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()}`,
+            `Archive SHA-256: ${sha256}`,
+            '',
+            'The attached .tgz is the installable DSH bundle; SHA256SUMS.txt verifies the downloaded archive.',
+            ''
+          ].join('\n'));
+          appendFileSync(process.env.GITHUB_ENV, `PACK_FILE=${archive}\nCHECKSUM_FILE=${checksumFile}\nNOTES_FILE=${notesFile}\n`);
           console.log(JSON.stringify({ filename: pack.filename, files: pack.files.length, sha256 }));
           NODE
 
@@ -101,9 +119,12 @@ jobs:
           console.log('Isolated package installation and Host import passed.');
           NODE
 
-      - name: Upload package and checksum to the existing release
+      - name: Publish package and checksum
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY"
-          gh release upload "$RELEASE_TAG" "$PACK_FILE" "$CHECKSUM_FILE" --repo "$GITHUB_REPOSITORY"
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json id > /dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "$PACK_FILE" "$CHECKSUM_FILE" --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$RELEASE_TAG" "$PACK_FILE" "$CHECKSUM_FILE" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$RELEASE_TAG" --notes-file "$NOTES_FILE"
+          fi

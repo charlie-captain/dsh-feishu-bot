@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: '@local/dsh-feishu-bot',
+  id: '@chavezayne/dsh-feishu-bot',
   factory: require => {
     const React = require('react')
     const h = React.createElement
@@ -1355,7 +1355,7 @@ window.__ModuleLoader__.load({
       // Keep the embedded configuration cards in Plugin Manager.
       for (const slot of ['plugins.row.config', 'plugins.bundle.config']) {
         ctx.slots.inject(slot, () =>
-          ctx.slots.register({ name: slot, key: slot === 'plugins.row.config' ? '@local/dsh-feishu-bot#local-feishu-bot' : '@local/dsh-feishu-bot' }, widget))
+          ctx.slots.register({ name: slot, key: slot === 'plugins.row.config' ? '@chavezayne/dsh-feishu-bot#local-feishu-bot' : '@chavezayne/dsh-feishu-bot' }, widget))
       }
       // DSH owns selection, collapse, tooltips and navigation; both seats share one id.
       const panelId = 'feishu-bot'
