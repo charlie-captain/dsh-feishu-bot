@@ -595,7 +595,7 @@ test('卡片按钮都带 sessionId 且不出现全局菜单', async () => {
   await f.controls.model(f.item, f.binding)
   await f.controls.effort(f.item, f.binding)
   await f.controls.preset(f.item, f.binding)
-  const forbidden = ['切换对话', '新建对话', '通知设置', '权限模式']
+  const forbidden = ['切换对话', '新建对话', '通知设置', '权限模式', '历史任务']
   for (const response of f.calls.respond) {
     const buttons = buttonsOf(response)
     assert.ok(buttons.length > 0)

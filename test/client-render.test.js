@@ -113,6 +113,107 @@ const field = (app, label) => {
 }
 const change = (node, value) => act(async () => { node.props.onChange({ target: { value } }) })
 const click = node => act(async () => { await node.props.onClick() })
+const moduleSection = (app, title) => app.root.findAllByType('section').find(node => node.props['data-feishu-module'] && node.props['aria-label'] === title)
+const disclosure = (app, title) => moduleSection(app, title).findAllByType('details')[0]
+const toggleModule = (app, title, open) => act(async () => { disclosure(app, title).props.onToggle({ currentTarget: { open } }) })
+const configured = { appId: 'cli_0123456789abcdef', enabled: true, allowedOpenIds: ['ou_existing'], workspaceRoots: ['/projects/current'] }
+
+test('configured settings start compact and incomplete setup opens its relevant module', async t => {
+  const ready = await mount(t, { config: configured })
+  for (const title of ['应用与连接', '用户与聊天', '工作目录', '完成通知', '命令菜单与回复', '高级参数', '日志输出']) {
+    assert.equal(disclosure(ready, title).props.open, false, title)
+  }
+  const fresh = await mount(t)
+  assert.equal(disclosure(fresh, '应用与连接').props.open, true)
+  assert.equal(disclosure(fresh, '用户与聊天').props.open, false)
+  const needsUser = await mount(t, { config: { appId: configured.appId } })
+  assert.equal(disclosure(needsUser, '应用与连接').props.open, false)
+  assert.equal(disclosure(needsUser, '用户与聊天').props.open, true)
+  const needsDirectory = await mount(t, { config: { ...configured, workspaceRoots: [] } })
+  assert.equal(disclosure(needsDirectory, '工作目录').props.open, true)
+})
+
+test('collapsing modules retains drafts and expansion choices across one combined save', async t => {
+  const app = await mount(t, { config: configured })
+  await toggleModule(app, '工作目录', true)
+  await change(field(app, '允许访问的工作目录'), '/projects/draft')
+  await toggleModule(app, '工作目录', false)
+  await toggleModule(app, '完成通知', true)
+  await change(field(app, '新聊天的默认完成通知'), 'off')
+  await toggleModule(app, '完成通知', false)
+  assert.match(text(moduleSection(app, '工作目录').findAllByType('summary')[0]), /有未保存的修改/)
+  assert.equal(field(app, '允许访问的工作目录').props.value, '/projects/draft')
+  await click(button(app, '保存设置'))
+  assert.deepEqual(app.requests.filter(item => item.name === 'save').map(item => item.body), [{ workspaceRoots: ['/projects/draft'], defaultNotify: 'off' }])
+  assert.equal(disclosure(app, '工作目录').props.open, false)
+  assert.equal(disclosure(app, '完成通知').props.open, false)
+  assert.equal(field(app, '新聊天的默认完成通知').props.value, 'off')
+})
+
+test('active and restored scans stay discoverable without restarting their poller', async t => {
+  const app = await mount(t, { config: configured, routes: {
+    'scan/start': () => ({ state: 'waiting', sessionId: 'module-scan', expireIn: 600, url: 'https://accounts.feishu.cn/mock', svg: '<svg/>' }),
+    'scan/cancel': () => ({ state: 'idle' }),
+  } })
+  await click(button(app, '生成绑定二维码'))
+  assert.equal(disclosure(app, '应用与连接').props.open, true)
+  assert.match(text(moduleSection(app, '应用与连接').findAllByType('summary')[0]), /扫码进行中/)
+  let prevented = false
+  moduleSection(app, '应用与连接').findAllByType('summary')[0].props.onClick({ preventDefault: () => { prevented = true } })
+  assert.equal(prevented, true)
+  await toggleModule(app, '完成通知', true)
+  await toggleModule(app, '完成通知', false)
+  assert.equal(app.scanIntervals.size, 1)
+  assert.equal(app.requests.filter(item => item.name === 'scan/start').length, 1)
+  await click(button(app, '取消'))
+  const restored = await mount(t, { config: configured, routes: { describe: (_body, config) => ({ ...snapshot(config), setup: {
+    state: 'waiting', purpose: 'user', appId: configured.appId, domain: 'feishu', sessionId: 'restored-user', expireIn: 600, url: 'https://accounts.feishu.cn/mock', svg: '<svg/>',
+  } }) } })
+  assert.equal(disclosure(restored, '用户与聊天').props.open, true)
+  assert.equal(restored.scanIntervals.size, 1)
+})
+
+test('validation and cross-module prerequisites reveal their related settings', async t => {
+  const app = await mount(t, { config: configured })
+  await change(field(app, '任务文字上限（字符）'), '99')
+  assert.equal(disclosure(app, '高级参数').props.open, false)
+  assert.match(text(moduleSection(app, '高级参数').findAllByType('summary')[0]), /需要检查/)
+  await click(button(app, '保存设置'))
+  assert.equal(disclosure(app, '高级参数').props.open, true)
+  assert.equal(app.requests.filter(item => item.name === 'save').length, 0)
+  await change(field(app, '任务文字上限（字符）'), '12000')
+  await change(field(app, 'App Secret'), 'unsaved-secret-with-sixteen-characters')
+  await click(button(app, '保存设置'))
+  assert.equal(disclosure(app, '应用与连接').props.open, true)
+  await act(async () => field(app, '通知已选会话').props.onChange({ target: { checked: true } }))
+  await toggleModule(app, '命令菜单与回复', false)
+  assert.equal(button(app, '保存设置').props.disabled, true)
+  await click(button(app, '命令菜单与回复'))
+  assert.equal(disclosure(app, '命令菜单与回复').props.open, true)
+  const missing = await mount(t, { config: { appId: configured.appId } })
+  await toggleModule(missing, '用户与聊天', false)
+  await click(button(missing, '前往用户与聊天'))
+  assert.equal(disclosure(missing, '用户与聊天').props.open, true)
+})
+
+test('log filters and pause state survive collapsing the diagnostic module', async t => {
+  const app = await mount(t, { config: configured })
+  await toggleModule(app, '日志输出', true)
+  await change(field(app, '日志级别'), 'warn')
+  await click(button(app, '暂停'))
+  await toggleModule(app, '日志输出', false)
+  await toggleModule(app, '日志输出', true)
+  assert.equal(field(app, '日志级别').props.value, 'warn')
+  assert.ok(button(app, '继续刷新'))
+  assert.equal(app.intervals.size, 0)
+})
+
+test('English settings expose translated module headers', async t => {
+  const app = await mount(t, { locale: 'en', config: configured })
+  assert.equal(field(app, 'New conversation').props.checked, true)
+  assert.deepEqual(app.root.findAllByType('section').filter(node => node.props['data-feishu-module']).map(node => node.props['aria-label']), [    'App and connection', 'Users and chats', 'Working directories', 'Completion notices', 'Command menu and replies', 'Advanced parameters', 'Log output',
+  ])
+})
 
 const logSnapshot = entries => ({ available: true, capacity: 500, entries })
 const logEntry = (id, level, message) => ({ id, level, message, time: 1700000000000 + id * 1000 })
@@ -221,7 +322,9 @@ test('new-chat notices fall back to all and keep explicitly saved scopes', async
 
 test('first successful describe renders the complete settings form without an effect initialization gap', async t => {
   const app = await mount(t)
-  assert.equal(app.root.findAllByType('section').length, 8)
+  assert.deepEqual(app.root.findAllByType('section').filter(node => node.props['data-feishu-module']).map(node => node.props['aria-label']), [
+    '应用与连接', '用户与聊天', '工作目录', '完成通知', '命令菜单与回复', '高级参数', '日志输出',
+  ])
   assert.equal(app.root.findByType('h1').children.join(''), '飞书机器人')
   const panel = app.root.findAllByType('section').find(node => node.props['aria-label'] === '飞书机器人')
   assert.equal(panel.props.style.overflowY, 'auto')
@@ -230,7 +333,7 @@ test('first successful describe renders the complete settings form without an ef
   assert.deepEqual(app.navigation, [null], 'returning to chat preserves the selected session')
   assert.equal(app.root.findAllByType('textarea').length, 3)
   assert.equal(app.root.findAllByType('select').length, 5)
-  assert.equal(app.root.findAllByType('input').filter(node => node.props.type === 'checkbox').length, 15)
+  assert.equal(app.root.findAllByType('input').filter(node => node.props.type === 'checkbox').length, 18)
    assert.equal(field(app, '回传任务最终产物').props.checked, false)
    assert.equal(field(app, '任务文字上限（字符）').props.value, 12000)
   assert.equal(field(app, 'App ID').props.value, '')
@@ -494,7 +597,7 @@ test('project search and selected-only filtering keep hidden grants selected', a
   assert.ok(!text(app.root).includes('/projects/gamma'))
   await act(async () => field(app, 'beta').props.onChange({ target: { checked: true } }))
   await act(async () => search.props.onChange({ target: { value: '' } }))
-  const toolbarCheckbox = app.root.findAllByType('input').find(node => node.props.type === 'checkbox' && node.props.checked === false)
+  const toolbarCheckbox = field(app, '仅看已选')
   await act(async () => toolbarCheckbox.props.onChange({ target: { checked: true } }))
   assert.ok(text(app.root).includes('/projects/alpha'))
   assert.ok(text(app.root).includes('/projects/beta'))
@@ -543,14 +646,14 @@ test('the new-chat completion policy is saved as a dirty patch', async t => {
   assert.deepEqual(app.requests.find(item => item.name === 'save').body, { defaultNotify: 'all' })
 })
 
-test('menu choices render saved checks and a matching nine-node preview without writing', async t => {
+test('menu choices render saved checks and a matching ten-node preview without writing', async t => {
   const app = await mount(t, { config: { appId: 'cli_saved_application' } })
-  assert.ok(text(app.root).includes('已选 7 个命令 · 菜单节点 9 / 10'))
+  assert.ok(text(app.root).includes('已选 8 个命令 · 菜单节点 10 / 10'))
   const preview = app.root.findByProps({ 'aria-label': '菜单结构预览' })
-  assert.match(text(preview), /会话.*列出会话.*当前状态.*权限模式.*模型设置.*工作区.*授权目录.*帮助.*完成通知/)
+  assert.match(text(preview), /会话.*列出会话.*新建对话.*当前状态.*权限模式.*模型设置.*工作区.*完整菜单.*设置.*授权目录/)
   const choices = MENU_OPTIONS.map(item => field(app, item.i18n_name.zh_cn))
-  assert.equal(choices.length, 10)
-  assert.equal(choices.filter(item => item.props.checked).length, 7)
+  assert.equal(choices.length, 13)
+  assert.equal(choices.filter(item => item.props.checked).length, 9)
   assert.equal(field(app, '通知已选会话').props.checked, false)
   assert.equal(button(app, '安装／更新飞书命令菜单').props.disabled, false)
   assert.ok(app.requests.every(item => ['describe', 'logs'].includes(item.name)))
@@ -624,7 +727,7 @@ test('overflow blocks save and install and restoring defaults repairs the draft 
   assert.equal(field(app, '通知已选会话').props.checked, false)
   assert.equal(button(app, '保存设置').props.disabled, false)
   assert.equal(button(app, '安装／更新飞书命令菜单').props.disabled, false)
-  assert.ok(text(app.root).includes('菜单节点 9 / 10'))
+  assert.ok(text(app.root).includes('菜单节点 10 / 10'))
 })
 
 test('deselecting all menus persists an explicit empty array and warns that updating disables them', async t => {
@@ -891,4 +994,98 @@ test('an identical saved configuration can verify the current instance without c
   assert.ok(text(app.root).includes('设置与当前运行配置一致，已确认生效'))
   assert.ok(!text(app.root).includes('已保存并重载生效'))
   assert.equal(button(app, '保存设置').props.disabled, false)
+})
+
+test('saved credentials expose the identity authorization button and send the saved app target', async t => {
+  const appId = 'cli_0123456789abcdef'
+  const calls = []
+  const app = await mount(t, { config: { appId, domain: 'feishu', enabled: true, allowedOpenIds: ['ou_existing'] }, routes: {
+    'scan/start': body => {
+      calls.push(body)
+      return { state: 'waiting', purpose: 'user', appId, domain: 'feishu', sessionId: 'user-qr-1', expireIn: 600, url: 'https://accounts.feishu.cn/mock', svg: '<svg/>' }
+    },
+  } })
+  const start = button(app, '扫码授权自己')
+  assert.ok(start)
+  assert.equal(start.props.disabled, false)
+  await click(start)
+  assert.deepEqual(calls, [{ domain: 'feishu', purpose: 'user', appId }])
+  assert.equal(app.scanIntervals.size, 1)
+  assert.ok(text(app.root).includes('等待扫码'))
+})
+
+test('identity binding verifies the durable receipt, clears only its allowlist draft, and keeps directory edits', async t => {
+  const appId = 'cli_0123456789abcdef'
+  const app = await mount(t, { config: { appId, domain: 'feishu', enabled: true, allowedOpenIds: ['ou_existing'] }, routes: {
+    'scan/start': () => ({ state: 'waiting', purpose: 'user', appId, domain: 'feishu', sessionId: 'user-qr-2', expireIn: 600, url: 'https://accounts.feishu.cn/mock', svg: '<svg/>' }),
+    'scan/status': (_body, config) => {
+      Object.assign(config, { allowedOpenIds: ['ou_existing', 'ou_abcd1234'], lastUserBinding: { scanId: 'user-qr-2', openId: 'ou_abcd1234' } })
+      return { state: 'bound', purpose: 'user', appId, domain: 'feishu', sessionId: 'user-qr-2', receipt: { revision: 'identity-revision', previousInstanceId: 'old', changed: true } }
+    },
+    describe: (_body, config) => ({ ...snapshot(config), application: { revision: 'identity-revision', instanceId: 'new' } }),
+  } })
+  await change(field(app, '允许访问的工作目录'), '/projects/keep-local')
+  const userStart = button(app, '扫码授权自己')
+  assert.equal(userStart.props.disabled, false, JSON.stringify({ config: app.config, button: userStart.props }))
+  await click(userStart)
+  await app.poll()
+  assert.equal(app.scanIntervals.size, 0)
+  assert.ok(text(app.root).includes('本次扫码用户已授权'))
+  assert.equal(field(app, '允许使用的用户 open_id').props.value, 'ou_existing\nou_abcd1234')
+  assert.equal(field(app, '允许访问的工作目录').props.value, '/projects/keep-local')
+  assert.ok(!text(app.root).includes('未确认本次扫码授权'))
+})
+
+test('identity binding remains unconfirmed when another session or a wrong durable receipt is returned', async t => {
+  const appId = 'cli_0123456789abcdef'
+  for (const mode of ['session', 'receipt']) {
+    const app = await mount(t, { config: { appId, domain: 'feishu', enabled: true, allowedOpenIds: ['ou_existing'] }, routes: {
+      'scan/start': () => ({ state: 'waiting', purpose: 'user', appId, domain: 'feishu', sessionId: `user-qr-${mode}`, expireIn: 600, url: 'https://accounts.feishu.cn/mock', svg: '<svg/>' }),
+      'scan/status': (_body, config) => {
+        Object.assign(config, { allowedOpenIds: ['ou_existing', 'ou_abcd1234'],
+          appId: mode === 'receipt' ? 'cli_fedcba9876543210' : appId,
+          lastUserBinding: { scanId: mode === 'session' ? 'other-scan' : `user-qr-${mode}`, openId: 'ou_abcd1234' } })
+        return { state: 'bound', purpose: 'user', appId: mode === 'receipt' ? 'cli_fedcba9876543210' : appId, domain: 'feishu', sessionId: `user-qr-${mode}`, receipt: { revision: 'identity-revision', previousInstanceId: 'old', changed: true } }
+      },
+      describe: (_body, config) => ({ ...snapshot(config), application: { revision: 'identity-revision', instanceId: 'new' } }),
+    } })
+    await click(button(app, '扫码授权自己'))
+    await app.poll()
+    assert.ok(text(app.root).includes('未确认本次扫码授权'))
+    assert.equal(app.scanIntervals.size, 0)
+  }
+})
+
+test('identity authorization is disabled while credentials or allowlist drafts are unsaved', async t => {
+  const empty = await mount(t)
+  assert.equal(button(empty, '扫码授权自己').props.disabled, true)
+  await change(field(empty, 'App ID'), 'cli_0123456789abcdef')
+  assert.equal(button(empty, '扫码授权自己').props.disabled, true)
+  const saved = await mount(t, { config: { appId: 'cli_0123456789abcdef', domain: 'feishu', enabled: true, allowedOpenIds: ['ou_existing'] } })
+  await change(field(saved, '允许使用的用户 open_id'), 'ou_changed')
+  assert.equal(button(saved, '扫码授权自己').props.disabled, true)
+})
+
+test('a saving identity scan keeps polling and cannot be cancelled from the QR panel', async t => {
+  const appId = 'cli_0123456789abcdef'
+  const app = await mount(t, { config: { appId, domain: 'feishu', enabled: true, allowedOpenIds: ['ou_existing'] }, routes: {
+    'scan/start': () => ({ state: 'waiting', purpose: 'user', appId, domain: 'feishu', sessionId: 'user-saving', expireIn: 600, url: 'https://accounts.feishu.cn/mock', svg: '<svg/>' }),
+    'scan/status': () => ({ state: 'saving', purpose: 'user', appId, domain: 'feishu', sessionId: 'user-saving' }),
+  } })
+  await click(button(app, '扫码授权自己'))
+  await app.poll(2000)
+  assert.equal(app.scanIntervals.size, 1)
+  assert.ok(button(app, '取消').props.disabled)
+  assert.ok(text(app.root).includes('正在核对身份并保存授权'))
+})
+
+test('unmount disposes both the user scan poller and its in-flight status timer', async t => {
+  const appId = 'cli_0123456789abcdef'
+  const app = await mount(t, { config: { appId, domain: 'feishu', enabled: true, allowedOpenIds: ['ou_existing'] }, routes: {
+    'scan/start': () => ({ state: 'waiting', purpose: 'user', appId, domain: 'feishu', sessionId: 'user-unmount', expireIn: 600, url: 'https://accounts.feishu.cn/mock', svg: '<svg/>' }),
+  } })
+  await click(button(app, '扫码授权自己'))
+  assert.equal(app.scanIntervals.size, 1)
+  await app.navigateAwayAndBack()
+  assert.equal(app.scanIntervals.size, 0)
 })

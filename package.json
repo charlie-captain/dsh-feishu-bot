@@ -1,13 +1,16 @@
 {
   "name": "@chavezayne/dsh-feishu-bot",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "private": false,
   "type": "module",
   "description": "Feishu bot bridge for DSH sessions, workspace selection and completion notifications",
   "license": "MIT",
   "engines": {
-    "node": ">=22",
-    "dsh": ">=0.2.2-rc.5 <0.3.0"
+    "node": ">=24.9.0",
+    "dsh": ">=0.2.2-rc.5 <0.3.0-0"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh": ">=0.2.2-rc.5 <0.3.0-0"
   },
   "exports": {
     ".": "./index.js",

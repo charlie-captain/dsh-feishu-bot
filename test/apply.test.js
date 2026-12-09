@@ -8,7 +8,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Readable } from 'node:stream'
-import { apply, Config } from '../index.js'
+import { apply, Config, resolveProjectionRegistration } from '../index.js'
 import { FeishuBridge } from '../lib/bridge.js'
 import { FeishuTransport } from '../lib/transport.js'
 import { fold, initialState } from '../lib/projection.js'
@@ -71,6 +71,30 @@ function context({ connection = null, store = domain() } = {}) {
   })
   return { ctx, registered, cleanups, store }
 }
+
+test('projection registration adapts both DSH handle and legacy disposer contracts', async () => {
+  const state = { completed: [] }
+  const handle = await resolveProjectionRegistration({ stateOf: () => state }, Promise.resolve({
+    stateOf: () => state,
+    dispose() {},
+  }))
+  assert.equal(handle.stateOf({}), state)
+
+  let disposed = 0
+  const legacy = await resolveProjectionRegistration({
+    stateOf: (_session, key) => key === 'feishuBotState' ? state : undefined,
+  }, () => { disposed += 1 })
+  assert.equal(legacy.stateOf({}), state)
+  legacy.dispose()
+  assert.equal(disposed, 1)
+})
+
+test('projection registration rejects an unknown contract instead of failing on the first event', async () => {
+  await assert.rejects(
+    resolveProjectionRegistration({}, Promise.resolve({})),
+    /Session 投影注册接口不受此版本支持/,
+  )
+})
 
 function post(route, body, headers = {}) {
   const req = Readable.from([Buffer.from(JSON.stringify(body))])

@@ -13,11 +13,21 @@ window.__ModuleLoader__.load({
         summaryIdle: '未接入飞书',
         summaryReady: '已连接飞书',
         summaryPartial: '待完成配置',
-        step1: '扫码创建并绑定飞书应用',
-        step2: '授权与工作目录',
-        step3: '完成通知',
+        appModule: '应用与连接',
+        accessModule: '用户与聊天',
+        workspaceModule: '工作目录',
+        noticeModule: '完成通知',
+        menuModule: '命令菜单与回复',
+        advancedModule: '高级参数',
+        accessSummary: '已授权 {users} 位用户 · {chats}',
+        chatSummary: '限定 {n} 个聊天',
+        allChats: '未限定聊天',
+        workspaceSummary: '已授权 {n} 个工作目录',
+        activeScan: '扫码进行中',
+        reviewModule: '需要检查',
+        openAccess: '前往用户与聊天',
         scanIntro: '用飞书或 Lark 扫码创建企业自建应用，并申请机器人权限与长连接配置。绑定后仍需发布应用版本、设置可用范围。',
-        publishHint: '请前往开放平台发布应用版本，并将自己加入可用范围；之后私聊机器人发送 /dsh whoami 验证接收。',
+        publishHint: '请前往开放平台发布应用版本，并将自己加入可用范围；已有应用可在「用户与聊天」模块扫码授权自己。',
         publishLink: '打开应用管理',
         scanExpired: '二维码已失效，请重新生成。',
         scanButton: '生成绑定二维码',
@@ -46,7 +56,14 @@ window.__ModuleLoader__.load({
         saveAppFirst: '请先保存应用凭据，再保存其他设置。',
         refreshFail: '已保存，但刷新设置失败，请重试读取后再继续修改。',
         testFail: '连接失败：{reason}',
-        whoamiHint: '在飞书私聊机器人发送 /dsh whoami，即可拿到自己的 open_id；填入下方白名单后，机器人才会执行你的指令。',
+        whoamiHint: '也可手动填写用户 open_id；在飞书私聊机器人发送 /dsh whoami 可查询自己的标识。首次私聊还可用 /dsh whoami bind 快速绑定空白名单。',
+        userScanButton: '扫码授权自己',
+        userScanIntro: '扫码确认后自动加入当前机器人的用户白名单，无需复制 open_id。请使用有权管理该应用的飞书或 Lark 账号确认授权。',
+        userScanSaveFirst: '请先保存应用凭据及白名单修改，再扫码授权自己。',
+        userScanSaving: '正在核对身份并保存授权…',
+        userScanDone: '本次扫码用户已授权，白名单已保存并生效。',
+        userScanUnconfirmed: '未确认本次扫码授权已保存，请刷新设置后重试。',
+        userScanChatHint: '当前已限定聊天；使用前仍需将对应的私聊或群聊 chat_id 加入聊天白名单。',
         allowedOpenIds: '允许使用的用户 open_id',
         allowedOpenIdsPlaceholder: 'ou_xxxxxxxx，每行一个',
         allowedChatIds: '限定聊天 chat_id（可留空）',
@@ -87,7 +104,6 @@ window.__ModuleLoader__.load({
         pushFailed: '测试消息发送未确认：{reason}。重试将沿用本次消息标识。',
         pushMissingReceipt: '未取得消息回执',
         quoteHint: '引用机器人发出的任务回执或完成通知，输入新内容即可继续对应会话。群聊请引用消息并 @机器人 回复普通文字；其他群消息使用 @机器人 /dsh ask。',
-        step4: '飞书命令菜单与引用回复',
         menuInstall: '安装／更新飞书命令菜单',
         menuInstalling: '正在更新命令菜单…',
         menuSaved: '命令菜单配置已提交。请在开放平台确认菜单事件、card.action.trigger 长连接回调与发布状态，再重新进入机器人私聊查看。',
@@ -115,8 +131,6 @@ window.__ModuleLoader__.load({
         includeArtifacts: '回传任务最终产物',
         includeArtifactsHint: '默认关闭。开启后，将明确交付且位于授权目录内的图片和文件发送到飞书；与回答摘要独立设置。',
         artifactDefaultOff: '默认关闭',
-        step5: '高级设置',
-        advancedToggle: '展开参数',
         advancedHint: '调整输入长度、卡片摘要和记录保留；通常保留默认值即可。',
         maxPromptChars: '任务文字上限（字符）',
         maxPromptCharsHint: '100–20,000，默认 12,000；超过上限的入站文字将被忽略。',
@@ -169,11 +183,21 @@ window.__ModuleLoader__.load({
         summaryIdle: 'Not connected to Feishu',
         summaryReady: 'Connected to Feishu',
         summaryPartial: 'Setup incomplete',
-        step1: 'Create and bind a Feishu app',
-        step2: 'Users and directories',
-        step3: 'Completion notices',
+        appModule: 'App and connection',
+        accessModule: 'Users and chats',
+        workspaceModule: 'Working directories',
+        noticeModule: 'Completion notices',
+        menuModule: 'Command menu and replies',
+        advancedModule: 'Advanced parameters',
+        accessSummary: '{users} authorized users · {chats}',
+        chatSummary: '{n} allowed chats',
+        allChats: 'No chat restrictions',
+        workspaceSummary: '{n} allowed working directories',
+        activeScan: 'Scan in progress',
+        reviewModule: 'Needs attention',
+        openAccess: 'Open users and chats',
         scanIntro: 'Scan with Feishu or Lark to create a self-built app and request bot scopes and the long connection. Publish an app version and set its availability after binding.',
-        publishHint: 'Publish an app version in the developer console and include yourself in its availability. Then DM the bot /dsh whoami to verify reception.',
+        publishHint: 'Publish an app version and include yourself in its availability. For an existing app, scan to authorize yourself in Users and chats.',
         publishLink: 'Open app management',
         scanExpired: 'This QR code has expired. Generate a new one.',
         scanButton: 'Generate binding QR code',
@@ -202,7 +226,14 @@ window.__ModuleLoader__.load({
         saveAppFirst: 'Save the app credentials before saving other settings.',
         refreshFail: 'Saved, but could not refresh settings. Retry loading before making more changes.',
         testFail: 'Connection failed: {reason}',
-        whoamiHint: 'Message the bot /dsh whoami to get your open_id, then allowlist it below. Until then the bot ignores you.',
+        whoamiHint: 'You can also enter open_id values manually. DM the bot /dsh whoami to find yours; /dsh whoami bind can claim an empty allowlist on first use.',
+        userScanButton: 'Scan to authorize yourself',
+        userScanIntro: 'Scan to join the current bot’s user allowlist without copying an open_id. Confirm with a Feishu or Lark account that can manage this app.',
+        userScanSaveFirst: 'Save app credentials and allowlist edits before scanning to authorize yourself.',
+        userScanSaving: 'Verifying your identity and saving authorization…',
+        userScanDone: 'The scanning user is authorized. The saved allowlist is active.',
+        userScanUnconfirmed: 'This scan’s authorization could not be confirmed. Refresh settings and retry.',
+        userScanChatHint: 'Chat restrictions are enabled. Add the relevant DM or group chat_id to the chat allowlist before use.',
         allowedOpenIds: 'Allowed user open_id values',
         allowedOpenIdsPlaceholder: 'ou_xxxxxxxx, one per line',
         allowedChatIds: 'Restrict to chat_id values (optional)',
@@ -243,7 +274,6 @@ window.__ModuleLoader__.load({
         pushFailed: 'Test message delivery was not confirmed: {reason}. Retrying keeps the same message identifier.',
         pushMissingReceipt: 'No message receipt was returned',
         quoteHint: 'Quote a task receipt or completion notice and reply to continue its session. In groups, quote the message and @bot with plain text; other group prompts use @bot /dsh ask.',
-        step4: 'Feishu command menu and quoted replies',
         menuInstall: 'Install / update Feishu command menu',
         menuInstalling: 'Updating command menu…',
         menuSaved: 'Menu configuration submitted. Check the menu event, card.action.trigger long-connection callback and publication in the developer console, then reopen the bot DM.',
@@ -271,8 +301,6 @@ window.__ModuleLoader__.load({
         includeArtifacts: 'Return final task artifacts',
         includeArtifactsHint: 'Off by default. Send explicitly delivered images and files from allowed directories to Feishu. This is independent of answer previews.',
         artifactDefaultOff: 'Off by default',
-        step5: 'Advanced settings',
-        advancedToggle: 'Show parameters',
         advancedHint: 'Adjust input length, answer previews and record retention. Defaults suit most tasks.',
         maxPromptChars: 'Task text limit (characters)',
         maxPromptCharsHint: '100–20,000; default 12,000. Longer incoming prompts are ignored.',
@@ -381,6 +409,15 @@ window.__ModuleLoader__.load({
         background: 'var(--dsw-alias-settings-card-fill)', color: 'var(--dsw-alias-label-primary)',
         fontSize: 13, lineHeight: 1.55,
       },
+      module: {
+        minWidth: 0, borderRadius: 12,
+        border: '1px solid var(--dsw-alias-border-l3)',
+        background: 'var(--dsw-alias-settings-card-fill)',
+      },
+      moduleSummary: { padding: '14px 18px', cursor: 'pointer', color: 'var(--dsw-alias-label-secondary)', overflowWrap: 'anywhere' },
+      moduleHeader: { display: 'inline-flex', flexDirection: 'column', gap: 4, width: 'calc(100% - 22px)', verticalAlign: 'top' },
+      moduleTitle: { margin: 0, fontSize: 14, lineHeight: 1.5, fontWeight: 600, color: 'var(--dsw-alias-label-primary)' },
+      moduleBody: { display: 'flex', flexDirection: 'column', gap: 14, padding: '4px 18px 18px', minWidth: 0 },
       header: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
       title: { fontSize: 15, fontWeight: 600, margin: 0, letterSpacing: '.01em' },
       badge: (tone) => ({
@@ -393,13 +430,6 @@ window.__ModuleLoader__.load({
         width: 6, height: 6, borderRadius: 999,
         background: tone === 'ok' ? 'var(--dsw-alias-state-success-primary)' : tone === 'warn' ? 'var(--dsw-alias-state-warn-primary)' : 'var(--dsw-alias-label-tertiary)',
       }),
-      step: { display: 'flex', gap: 12, paddingTop: 16, borderTop: '1px solid var(--dsw-alias-border-l3)' },
-      stepIndex: {
-        flex: '0 0 auto', width: 22, height: 22, borderRadius: 999,
-        display: 'grid', placeItems: 'center', fontSize: 11, fontWeight: 600,
-        background: 'var(--dsw-alias-bg-layer-2)',
-      },
-      stepBody: { display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0, flex: 1 },
       stepTitle: { fontWeight: 600, fontSize: 13 },
       hint: { color: 'var(--dsw-alias-label-secondary)', fontSize: 12, margin: 0, overflowWrap: 'anywhere' },
       row: { display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' },
@@ -432,7 +462,6 @@ window.__ModuleLoader__.load({
         display: 'flex', gap: 10, alignItems: 'center', padding: '9px 12px', minWidth: 0,
         cursor: 'pointer',
       },
-      disclosure: { cursor: 'pointer', fontSize: 13, fontWeight: 500, padding: '4px 0' },
       numberGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: '16px 20px' },
       error: { color: 'var(--dsw-alias-state-error-primary)', fontSize: 12, margin: 0, overflowWrap: 'anywhere' },
       ok: { color: 'var(--dsw-alias-state-success-primary)', fontSize: 12, margin: 0, overflowWrap: 'anywhere' },
@@ -580,8 +609,10 @@ window.__ModuleLoader__.load({
 
     function QrPanel(props) {
       const t = props.t
-      const setup = props.setup?.domain === props.domain ? props.setup : { state: 'idle' }
-      const [pending, setPending] = React.useState(setup.state === 'waiting' ? setup : null)
+      const user = props.purpose === 'user'
+      const setup = props.setup?.domain === props.domain && (props.setup.purpose ?? 'app') === (user ? 'user' : 'app') &&
+        (!user || props.setup.appId === props.appId) ? props.setup : { state: 'idle' }
+      const [pending, setPending] = React.useState(['waiting', 'scanning', 'saving'].includes(setup.state) ? setup : null)
       const [expireIn, setExpireIn] = React.useState(setup.expireIn ?? 0)
       const [busy, setBusy] = React.useState(false)
       const [error, setError] = React.useState('')
@@ -595,19 +626,20 @@ window.__ModuleLoader__.load({
       // the callbacks change identity, and re-running the effect would restart the
       // expiry window each time the settings card re-renders.
       const latest = React.useRef({ t, base: props.base, onBound: props.onBound })
-      latest.current = { t, base: props.base, onBound: props.onBound }
+      latest.current = { t, base: props.base, onBound: props.onBound, user }
       const sessionId = pending?.sessionId
 
       React.useEffect(() => {
         if (sessionId === undefined) return undefined
         let alive = true
         let inFlight = false
+        let processing = ['scanning', 'saving'].includes(pending.state)
         const deadline = Date.now() + Math.max(0, pending.expireIn ?? 600) * 1000
         const timer = setInterval(async () => {
           if (!alive || inFlight) return
           const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
           setExpireIn(remaining)
-          if (remaining === 0) {
+          if (remaining === 0 && !processing) {
             alive = false
             clearInterval(timer)
             setPending(null)
@@ -618,19 +650,37 @@ window.__ModuleLoader__.load({
           try {
             const next = await call('scan/status', {}, latest.current.base)
             if (!alive) return
-            if (next.state === 'bound') {
+            if (latest.current.user && next.sessionId && next.sessionId !== sessionId) {
               alive = false
               clearInterval(timer)
               setPending(null)
-              setBound(next)
-              await latest.current.onBound?.()
-            } else if (next.state === 'idle') {
-              // Applying the binding restarts the Host plugin and loses its
-              // in-memory scan. Refresh saved config even without a final status.
+              setError(latest.current.t.userScanUnconfirmed)
+            } else if (next.state === 'bound' || next.state === 'idle') {
+              // A reload loses the in-memory scan. User authorization is only
+              // successful when the status still identifies this target and its
+              // durable scan receipt can be read back.
+              if (latest.current.user && (next.appId !== undefined && next.appId !== props.appId ||
+                  next.domain !== undefined && next.domain !== props.domain ||
+                  !next.receipt)) {
+                alive = false
+                clearInterval(timer)
+                setPending(null)
+                setError(latest.current.t.userScanUnconfirmed)
+                return
+              }
               alive = false
               clearInterval(timer)
               setPending(null)
-              await latest.current.onBound?.()
+              try {
+                if (latest.current.user) await latest.current.onBound(pending, next.receipt)
+                else await latest.current.onBound?.(next.receipt)
+                setBound(next)
+              } catch (bindError) {
+                setError(String(bindError.message ?? bindError))
+              }
+            } else if (next.state === 'scanning' || next.state === 'saving') {
+              processing = true
+              setPending(current => current ? { ...current, state: next.state } : null)
             } else if (next.state === 'failed' || next.state === 'cancelled') {
               alive = false
               clearInterval(timer)
@@ -648,11 +698,13 @@ window.__ModuleLoader__.load({
       }, [sessionId])
 
       const start = async () => {
+        if (busy || props.disabled) return
         setBusy(true)
         setError('')
         setBound(null)
         try {
-          const next = await call('scan/start', { domain: props.domain }, props.base)
+          const next = await call('scan/start', { domain: props.domain,
+            ...(user ? { purpose: 'user', appId: props.appId } : {}) }, props.base)
           setPending(next)
           setExpireIn(next.expireIn ?? 0)
         } catch (scanError) {
@@ -665,8 +717,9 @@ window.__ModuleLoader__.load({
       const cancel = async () => {
         setBusy(true)
         try {
-          await call('scan/cancel', {}, props.base)
-          setPending(null)
+          const next = await call('scan/cancel', {}, props.base)
+          if (next.state === 'saving') setPending(current => current ? { ...current, state: 'saving' } : null)
+          else setPending(null)
         } catch (cancelError) {
           setError(String(cancelError.message ?? cancelError))
         } finally {
@@ -677,7 +730,9 @@ window.__ModuleLoader__.load({
       return h(
         'div',
         { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
-        h('p', { style: css.hint }, t.scanIntro),
+        h('p', { style: css.hint }, user ? t.userScanIntro : t.scanIntro),
+        user && props.disabled && !active ? h('p', { style: css.hint }, t.userScanSaveFirst) : null,
+        user && props.chatRestricted ? h('p', { style: css.hint }, t.userScanChatHint) : null,
         pending
           ? h(
             'div',
@@ -686,17 +741,19 @@ window.__ModuleLoader__.load({
             h(
               'div',
               { style: { display: 'flex', flexDirection: 'column', gap: 8, maxWidth: 260 } },
-              h('div', { style: css.hint }, fill(t.scanWaiting, { n: expireIn })),
+              h('div', { style: css.hint, role: 'status', 'aria-live': 'polite' },
+                ['scanning', 'saving'].includes(pending.state) ? t.userScanSaving : fill(t.scanWaiting, { n: expireIn })),
               h('a', { href: pending.url, target: '_blank', rel: 'noreferrer noopener', style: css.link }, t.openLink),
-              h('button', { type: 'button', style: css.button(false), disabled: busy, onClick: cancel }, t.scanCancel),
+              h('button', { type: 'button', style: css.button(false), disabled: busy || pending.state === 'saving', onClick: cancel }, t.scanCancel),
             ),
           )
           : h(
             'div',
             { style: css.row },
-            h('button', { type: 'button', style: css.button(true), disabled: busy, onClick: start }, busy ? t.testing : (bound ? t.scanAgain : t.scanButton)),
+            h('button', { type: 'button', style: css.button(true), disabled: busy || props.disabled, onClick: start },
+              busy ? t.testing : (bound ? t.scanAgain : user ? t.userScanButton : t.scanButton)),
           ),
-        bound ? h(Banner, { tone: 'ok', message: fill(t.scanDone, {}) }) : null,
+        bound ? h(Banner, { tone: 'ok', message: user ? t.userScanDone : t.scanDone }) : null,
         error ? h(Banner, { tone: 'error', message: error }) : null,
       )
     }
@@ -777,7 +834,7 @@ window.__ModuleLoader__.load({
           visibleResult.messageId ? h('p', { style: { ...css.hint, marginTop: 4 } }, fill(t.pushReceipt, { id: visibleResult.messageId })) : null) : null)
     }
 
-    function LogOutput({ t, base }) {
+    function LogOutput({ t, base, defaultOpen = false }) {
       const [snapshot, setSnapshot] = React.useState(null)
       const [loading, setLoading] = React.useState(true)
       const [error, setError] = React.useState('')
@@ -826,10 +883,9 @@ window.__ModuleLoader__.load({
         } catch { setCopyState('error') }
       }
       const reset = () => { setLevel('all'); setQuery(''); setCopyState('') }
-      return h('section', { 'aria-label': t.logsTitle, style: { display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0, borderTop: '1px solid var(--dsw-alias-border-l3)', paddingTop: 20 } },
-        h('div', { style: { ...css.header, justifyContent: 'space-between' } },
-          h('h2', { style: css.title }, t.logsTitle),
-          h('span', { style: css.hint }, paused ? t.logsPaused : t.logsLive)),
+      return h(SettingsModule, { title: t.logsTitle, defaultOpen, reveal: defaultOpen ? 1 : 0,
+        description: paused ? t.logsPaused : t.logsLive,
+        status: error || snapshot?.available === false ? t.reviewModule : null },
         h('p', { style: css.hint }, fill(t.logsHint, { n: snapshot?.capacity ?? 500 })),
         h('div', { style: css.row },
           h('label', { style: { ...css.field, flex: '0 1 140px' } },
@@ -917,6 +973,25 @@ window.__ModuleLoader__.load({
         h('p', { style: css.hint }, t.menuVisibility))
     }
 
+    function SettingsModule({ title, description, defaultOpen = false, active = false, reveal = 0, status, tone = 'warn', children }) {
+      const [open, setOpen] = React.useState(defaultOpen || active)
+      const ref = React.useRef(null)
+      React.useEffect(() => { if (active || reveal) setOpen(true) }, [active, reveal])
+      React.useEffect(() => {
+        if (reveal) ref.current?.scrollIntoView?.({ behavior: 'auto', block: 'nearest' })
+      }, [reveal])
+      return h('section', { ref, style: css.module, 'aria-label': title, 'data-feishu-module': true },
+        h('details', { open, onToggle: event => setOpen(event.currentTarget.open) },
+          h('summary', { style: css.moduleSummary, onClick: event => { if (active) event.preventDefault() } },
+            h('span', { style: css.moduleHeader },
+              h('span', { style: { ...css.header, justifyContent: 'space-between' } },
+                h('h2', { style: css.moduleTitle }, title),
+                status ? h('span', { style: css.badge(tone) }, status) : null),
+              description ? h('span', { style: css.hint }, description) : null)),
+          // Native disclosure hides content without unmounting drafts, scans or picker state.
+          h('div', { style: css.moduleBody }, children)))
+    }
+
     function FeishuSettings(props) {
       const t = useT(props.locale)
       const containerStyle = props.view === 'panel' ? css.panelBody : css.card
@@ -930,10 +1005,15 @@ window.__ModuleLoader__.load({
       const [testing, setTesting] = React.useState(false)
       const [menuBusy, setMenuBusy] = React.useState(false)
       const [pushBusy, setPushBusy] = React.useState(false)
-      const [scanActive, setScanActive] = React.useState(false)
+      const [appScanActive, setAppScanActive] = React.useState(false)
+      const [userScanActive, setUserScanActive] = React.useState(false)
+      const scanActive = appScanActive || userScanActive
+      const userBindingPending = React.useRef(null)
       const [testResult, setTestResult] = React.useState(null)
       const bindingRefreshPending = React.useRef(false)
       const savedPending = React.useRef(null)
+      const [moduleRequest, setModuleRequest] = React.useState({ id: '', revision: 0 })
+      const revealModule = id => setModuleRequest(current => ({ id, revision: current.revision + 1 }))
 
       const cfg = data?.config
       const form = cfg ? {
@@ -957,7 +1037,7 @@ window.__ModuleLoader__.load({
         return h('div', { style: containerStyle },
           h('p', { style: css.error, role: 'alert' }, `${t.loadFail}：${error}`),
           h('button', { type: 'button', style: css.button(false), onClick: reload }, t.retry),
-          props.view !== 'summary' ? h(LogOutput, { key: 'logs', t, base: props.base }) : null,
+          props.view !== 'summary' ? h(LogOutput, { key: 'logs', t, base: props.base, defaultOpen: true }) : null,
         )
       }
       if (!form) {
@@ -999,6 +1079,25 @@ window.__ModuleLoader__.load({
           setBusy(false)
         }
       }
+      const refreshUserBinding = async (scan, receipt) => {
+        userBindingPending.current = { scan, receipt }
+        setBusy(true)
+        setMessage(null)
+        try {
+          const next = await reload(receipt)
+          if (!next) throw new Error(t.refreshFail)
+          const saved = next.config
+          const binding = saved.lastUserBinding
+          if (saved.appId !== scan.appId || saved.domain !== scan.domain ||
+              binding?.scanId !== scan.sessionId || !saved.allowedOpenIds?.includes(binding?.openId)) {
+            userBindingPending.current = null
+            throw new Error(t.userScanUnconfirmed)
+          }
+          setDraft(current => { const { allowedOpenIds, ...remaining } = current; return remaining })
+          userBindingPending.current = null
+          setMessage({ tone: 'ok', text: t.userScanDone })
+        } finally { setBusy(false) }
+      }
       const verifySaved = async pending => {
         savedPending.current = pending
         try {
@@ -1019,6 +1118,9 @@ window.__ModuleLoader__.load({
           if (savedPending.current) {
             setBusy(true)
             try { await verifySaved(savedPending.current) } finally { setBusy(false) }
+          } else if (userBindingPending.current) {
+            const pending = userBindingPending.current
+            await refreshUserBinding(pending.scan, pending.receipt)
           } else if (bindingRefreshPending.current) await refreshBinding()
           else await reload()
         } catch (refreshError) {
@@ -1056,10 +1158,12 @@ window.__ModuleLoader__.load({
 
       const save = async () => {
         if (menuError) {
+          revealModule('menu')
           setMessage({ tone: 'error', text: menuError })
           return
         }
         if (credentialsChanged) {
+          revealModule('app')
           setMessage({ tone: 'error', text: t.saveAppFirst })
           return
         }
@@ -1070,6 +1174,7 @@ window.__ModuleLoader__.load({
             if (!Object.hasOwn(draft, key)) continue
             const value = Number(draft[key])
             if (!Number.isInteger(value) || value < min || value > max) {
+              revealModule('advanced')
               throw new Error(fill(t.invalidNumber, { name: t[key], min, max }))
             }
           }
@@ -1148,13 +1253,15 @@ window.__ModuleLoader__.load({
 
       if (props.view === 'summary') return h('div', { style: { ...css.card, gap: 8 } }, summary)
 
-      const step = (index, title, ...children) =>
-        h(
-          'section',
-          { style: css.step },
-          h('div', { style: css.stepIndex }, index),
-          h('div', { style: css.stepBody }, h('h2', { style: css.stepTitle }, title), ...children),
-        )
+      const numericError = numericSettings.some(({ key, min, max }) =>
+        Object.hasOwn(draft, key) && (!Number.isInteger(Number(form[key])) || Number(form[key]) < min || Number(form[key]) > max))
+      const hasDraft = keys => keys.some(key => Object.hasOwn(draft, key))
+      const module = (id, title, options, ...children) => h(SettingsModule, {
+        key: id, title, ...options, reveal: moduleRequest.id === id ? moduleRequest.revision : 0,
+      }, ...children)
+      const pendingScan = purpose => data.setup?.domain === (purpose === 'user' ? cfg.domain : form.domain) &&
+        (data.setup.purpose ?? 'app') === purpose && ['waiting', 'scanning', 'saving'].includes(data.setup.state) &&
+        (purpose !== 'user' || data.setup.appId === cfg.appId)
 
       return h(
         'div',
@@ -1165,14 +1272,20 @@ window.__ModuleLoader__.load({
           h('button', { type: 'button', style: css.button(false), onClick: retry }, t.retry)) : null,
 
         h('fieldset', { disabled: locked, style: { display: 'flex', flexDirection: 'column', gap: 14, border: 0, margin: 0, padding: 0, minWidth: 0 } },
-        step(1, t.step1,
+        module('app', t.appModule, {
+          description: cfg.appId || t.setupSummary,
+          defaultOpen: !readiness.configured || !readiness.secretSet || pendingScan('app'), active: appScanActive || pushBusy,
+          status: appScanActive ? t.activeScan : credentialsChanged || hasDraft(['enabled']) ? t.unsavedChanges : null,
+        },
+          h(Switch, { label: t.enabled, hint: t.enabledHint, checked: form.enabled, onChange: value => update({ enabled: value }) }),
           h('label', { style: { ...css.field, flex: '0 1 auto', maxWidth: 240 } },
             h('span', { style: css.label }, t.domain),
             h('select', { style: css.input, disabled: scanActive, value: form.domain, onChange: e => update({ domain: e.target.value }) },
               h('option', { value: 'feishu' }, t.domainFeishu),
               h('option', { value: 'lark' }, t.domainLark)),
           ),
-          h(QrPanel, { key: form.domain, t, base: props.base, domain: form.domain, setup: data.setup, onBound: refreshBinding, onActiveChange: setScanActive }),
+          h(QrPanel, { key: form.domain, t, base: props.base, domain: form.domain, setup: data.setup,
+            disabled: userScanActive || locked, onBound: refreshBinding, onActiveChange: setAppScanActive }),
           cfg.appId ? h('div', { style: css.hint }, t.publishHint, ' ',
             h('a', { style: css.link, href: `https://${cfg.domain === 'lark' ? 'open.larksuite.com' : 'open.feishu.cn'}/app/${encodeURIComponent(cfg.appId)}`, target: '_blank', rel: 'noreferrer noopener' }, t.publishLink)) : null,
           h('p', { style: css.hint }, t.scanManual),
@@ -1196,9 +1309,24 @@ window.__ModuleLoader__.load({
           ),
           h('p', { style: css.hint }, t.testHint),
           testResult ? h(Banner, { tone: testResult.tone, message: testResult.text }) : null,
+          h(TestMessage, { t, config: cfg, base: props.base,
+            disabled: locked || scanActive || credentialsChanged || recipientsChanged || !readiness.configured || !readiness.secretSet,
+            needsSave: credentialsChanged || recipientsChanged || !readiness.configured || !readiness.secretSet,
+            onBusyChange: setPushBusy }),
+          !cfg.allowedOpenIds?.length || recipientsChanged ? h('div', null,
+            h('button', { type: 'button', style: css.button(false), onClick: () => revealModule('access') }, t.openAccess)) : null,
         ),
 
-        step(2, t.step2,
+        module('access', t.accessModule, {
+          description: fill(t.accessSummary, { users: lines(form.allowedOpenIds).length,
+            chats: lines(form.allowedChatIds).length ? fill(t.chatSummary, { n: lines(form.allowedChatIds).length }) : t.allChats }),
+          defaultOpen: readiness.configured && readiness.secretSet && !cfg.allowedOpenIds?.length || pendingScan('user'), active: userScanActive,
+          status: userScanActive ? t.activeScan : hasDraft(['allowedOpenIds', 'allowedChatIds']) ? t.unsavedChanges : null,
+        },
+          h(QrPanel, { key: `user:${cfg.domain}:${cfg.appId}`, t, base: props.base, purpose: 'user',
+            domain: cfg.domain, appId: cfg.appId, setup: data.setup, chatRestricted: Boolean(cfg.allowedChatIds?.length),
+            disabled: locked || appScanActive || credentialsChanged || recipientsChanged || !readiness.configured || !readiness.secretSet,
+            onBound: refreshUserBinding, onActiveChange: setUserScanActive }),
           h('p', { style: css.hint }, t.whoamiHint),
           h('label', { style: css.field },
             h('span', { style: css.label }, t.allowedOpenIds),
@@ -1216,6 +1344,13 @@ window.__ModuleLoader__.load({
             }),
             h('span', { style: css.hint }, t.allowedChatIdsHint),
           ),
+        ),
+
+        module('directories', t.workspaceModule, {
+          description: fill(t.workspaceSummary, { n: lines(form.workspaceRoots).length }),
+          defaultOpen: Boolean(readiness.configured && readiness.secretSet && cfg.allowedOpenIds?.length && !cfg.workspaceRoots?.length),
+          status: hasDraft(['workspaceRoots', 'defaultPermissionMode']) ? t.unsavedChanges : null,
+        },
           h(DirectoryGrants, {
             t, value: form.workspaceRoots, choices: data.project?.choices ?? [],
             onChange: value => update({ workspaceRoots: value }),
@@ -1248,7 +1383,10 @@ window.__ModuleLoader__.load({
             !data.permissions?.available ? h('span', { style: css.hint }, t.permissionUnavailable) : null),
         ),
 
-        step(3, t.step3,
+        module('notices', t.noticeModule, {
+          description: ({ watched: t.notifyWatched, all: t.notifyAll, off: t.notifyOff })[form.defaultNotify],
+          status: hasDraft(['defaultNotify', 'includeResult', 'includeArtifacts', 'notifyFailures']) ? t.unsavedChanges : null,
+        },
           h('label', { style: css.field },
             h('span', { style: css.label }, t.defaultNotify),
             h('select', { style: css.input, value: form.defaultNotify, onChange: e => update({ defaultNotify: e.target.value }) },
@@ -1256,17 +1394,15 @@ window.__ModuleLoader__.load({
               h('option', { value: 'all' }, t.notifyAll),
               h('option', { value: 'off' }, t.notifyOff))),
           h('p', { style: css.hint }, t.notifyHint),
-          h(TestMessage, { t, config: cfg, base: props.base,
-            disabled: locked || scanActive || credentialsChanged || recipientsChanged || !readiness.configured || !readiness.secretSet,
-            needsSave: credentialsChanged || recipientsChanged || !readiness.configured || !readiness.secretSet,
-            onBusyChange: setPushBusy }),
           h(Switch, { label: t.includeResult, hint: t.includeResultHint, checked: form.includeResult, onChange: value => update({ includeResult: value }) }),
           h(Switch, { label: t.includeArtifacts, hint: t.includeArtifactsHint, checked: form.includeArtifacts, onChange: value => update({ includeArtifacts: value }) }),
           h(Switch, { label: t.notifyFailures, checked: form.notifyFailures, onChange: value => update({ notifyFailures: value }) }),
-          h('div', { style: { height: 4 } }),
-          h(Switch, { label: t.enabled, hint: t.enabledHint, checked: form.enabled, onChange: value => update({ enabled: value }) }),
         ),
-         step(4, t.step4,
+        module('menu', t.menuModule, {
+          description: fill(t.menuCount, { commands: Array.isArray(form.menuCommands) ? form.menuCommands.length : 0, nodes: layout.count, max: data.menu?.maxNodes ?? 10 }),
+          defaultOpen: Boolean(menuError), active: menuBusy,
+          status: menuError ? t.reviewModule : menuChanged ? t.unsavedChanges : null,
+        },
           h('p', { style: css.hint }, t.menuHint),
           menuAvailable ? h(MenuChoices, { t, catalog: data.menu, value: form.menuCommands, layout,
             error: menuError, dirty: menuChanged, disabled: locked || scanActive,
@@ -1275,19 +1411,21 @@ window.__ModuleLoader__.load({
           h('button', { type: 'button', style: css.button(false), disabled: locked || scanActive || credentialsChanged || !menuAvailable || Boolean(menuError) || menuChanged || !readiness.configured || !readiness.secretSet,
             onClick: installMenu }, menuBusy ? t.menuInstalling : t.menuInstall),
           h('p', { style: css.hint }, t.quoteHint),
+        ),
+        module('advanced', t.advancedModule, {
+          description: t.advancedHint,
+          status: numericError ? t.reviewModule : hasDraft(numericSettings.map(({ key }) => key)) ? t.unsavedChanges : null,
+        },
+          h('div', { style: css.numberGrid }, ...numericSettings.map(({ key, min, max }) => h('label', { key, style: css.field },
+            h('span', { style: css.label }, t[key]),
+            h('input', { style: css.input, type: 'number', min, max, step: 1, value: form[key], onChange: event => update({ [key]: event.target.value }) }),
+            h('span', { style: css.hint }, t[`${key}Hint`])))),
         )),
-        step(5, t.step5,
-           h('p', { style: css.hint }, t.advancedHint),
-           h('details', null,
-             h('summary', { style: css.disclosure }, t.advancedToggle),
-             h('div', { style: css.numberGrid }, ...numericSettings.map(({ key, min, max }) => h('label', { key, style: css.field },
-               h('span', { style: css.label }, t[key]),
-               h('input', { style: css.input, type: 'number', min, max, step: 1, value: form[key], onChange: event => update({ [key]: event.target.value }) }),
-               h('span', { style: css.hint }, t[`${key}Hint`])))),
-           ),
-         ),
 
         message ? h(Banner, { tone: message.tone, message: message.text }) : null,
+        menuError ? h('div', { style: css.header },
+          h('p', { style: css.error, role: 'alert' }, menuError),
+          h('button', { type: 'button', style: css.button(false), onClick: () => revealModule('menu') }, t.menuModule)) : null,
         h('div', { style: { ...css.footer, justifyContent: 'space-between', borderTop: '1px solid var(--dsw-alias-border-l3)', paddingTop: 12 } },
            h('span', { style: css.hint, role: 'status' }, Object.keys(draft).length || secret ? t.unsavedChanges : t.savedState),
            h('button', { type: 'button', style: css.button(true), disabled: locked || scanActive || Boolean(menuError), onClick: save }, busy ? t.saving : t.save)),

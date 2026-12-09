@@ -168,7 +168,7 @@ test('menu choices expose the catalog, persist canonically and read back without
   const initial = (await call('describe', {})).body.value
   assert.deepEqual(initial.config.menuCommands, DEFAULT_MENU_COMMANDS)
   assert.equal(initial.menu.maxNodes, 10)
-  assert.equal(initial.menu.options.length, 10)
+  assert.equal(initial.menu.options.length, 13)
   assert.equal(initial.menu.groups.length, 3)
   const before = structuredClone(env.config)
   assert.equal((await call('save', { menuCommands: ['dsh_notify_off', 'dsh_status'] })).status, 200)

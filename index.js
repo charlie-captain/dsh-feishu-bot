@@ -11,16 +11,17 @@ import Schema from '@deepseek-ai/schemastery'
 import { homedir } from 'node:os'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { isAbsolute } from 'node:path'
 import { bridgeDomain } from './lib/storage.js'
 import { projectionDefinition, userMessageAt } from './lib/projection.js'
 import { FeishuTransport } from './lib/transport.js'
 import { FeishuBridge } from './lib/bridge.js'
-import { SetupService, credentialRefFor } from './lib/setup.js'
+import { SetupService, UserBindingError, credentialRefFor } from './lib/setup.js'
 import { createBridge, BRIDGE_PREFIX } from './lib/settings.js'
 import { randomUUID } from 'node:crypto'
 import { configRevision } from './lib/config-state.js'
+import { validOpenId } from './lib/security.js'
 import { permissionCatalog } from './lib/permissions.js'
 import { createLogBuffer } from './lib/logs.js'
 import { DEFAULT_MENU_COMMANDS, MENU_OPTIONS } from './lib/menu.js'
@@ -37,7 +38,9 @@ export const Config = Schema.object({
   credentialRevision: Schema.string().default('').description('内部凭据修订号；绑定或更新 Secret 时自动变更，以触发插件重载。'),
   appSecretRef: Schema.string().default('DSH_FEISHU_APP_SECRET').description('App Secret 的 DSH 凭据引用名；密钥保存在 DSH 凭据中，不要填在这里。'),
   domain: Schema.union(['feishu', 'lark']).default('feishu').description('国内飞书选择 feishu；国际版选择 lark。'),
-  allowedOpenIds: Schema.array(Schema.string()).default([]).description('允许操作的用户 open_id。为空时仅响应 /dsh whoami。'),
+  allowedOpenIds: Schema.array(Schema.string()).default([]).description('允许操作的用户 open_id。推荐在设置页扫码授权自己；为空时仅响应身份命令。'),
+  lastUserBinding: Schema.object({ scanId: Schema.string().default(''), openId: Schema.string().default('') }).default({}).description('内部扫码授权回执，用于重载后核对本次用户授权是否已保存。'),
+  bootstrapBound: Schema.boolean().default(false).description('内部标记：快速绑定已完成，防止清空白名单后被陌生用户重新抢占。'),
   allowedChatIds: Schema.array(Schema.string()).default([]).description('为空时仅允许白名单用户私聊；非空时仅允许列出的聊天，包括仍需使用的私聊 chat_id。'),
   workspaceRoots: Schema.array(Schema.string()).default([]).description('允许选择及访问的现有工作目录根路径。支持绝对路径与 ~/；子目录也允许，符号链接须位于允许范围内。'),
   defaultPermissionMode: Schema.string().default('').description('飞书新建会话的权限模式。留空沿用 DSH 默认；从设置页选择当前 DSH 支持的模式。已有会话通过 /dsh mode 修改。'),
@@ -60,21 +63,38 @@ function versionInfo() {
   const read = file => {
     try { return JSON.parse(readFileSync(file, 'utf8')).version } catch { return undefined }
   }
-  // The DSH package does not export package.json, so walk up from its entry point.
-  const nearest = entry => {
-    let directory = dirname(entry)
-    for (let depth = 0; depth < 4; depth += 1) {
-      const version = read(join(directory, 'package.json'))
-      if (version) return version
-      directory = dirname(directory)
-    }
-    return undefined
+  const packageVersion = packageName => {
+    try { return read(require.resolve(`${packageName}/package.json`)) } catch { return undefined }
   }
-  let dsh
-  try { dsh = nearest(require.resolve('@deepseek-ai/dsh')) } catch { dsh = undefined }
+  let dsh = packageVersion('@deepseek-ai/dsh')
+  if (!dsh && process.env.DSH_INSTALL_DIR) dsh = read(join(process.env.DSH_INSTALL_DIR, 'package.json'))
   let plugin
   try { plugin = read(require.resolve('./package.json')) } catch { plugin = undefined }
   return { plugin: plugin ?? '0.0.0', dsh }
+}
+
+/**
+ * Normalize the projection registration result across DSH releases.
+ *
+ * DSH before 0.2.1-rc.2 returned a synchronous disposer and exposed the
+ * registry-level stateOf(session, key). Newer releases return an awaited
+ * ProjectionHandle with stateOf(session) and dispose().
+ */
+export async function resolveProjectionRegistration(registry, registration) {
+  const resolved = await registration
+  if (resolved && typeof resolved.stateOf === 'function') {
+    return {
+      stateOf: session => resolved.stateOf(session),
+      dispose: typeof resolved.dispose === 'function' ? () => resolved.dispose() : () => {},
+    }
+  }
+  if (typeof resolved === 'function' && typeof registry?.stateOf === 'function') {
+    return {
+      stateOf: session => registry.stateOf(session, projectionDefinition.key),
+      dispose: () => resolved(),
+    }
+  }
+  throw new Error('当前 DSH 的 Session 投影注册接口不受此版本支持。')
 }
 
 const ready = config => Boolean(config.enabled) && /^cli_[0-9a-f]{16}$/i.test(config.appId) && SECRET_REF.test(config.appSecretRef)
@@ -107,6 +127,11 @@ function normalize(value) {
     appSecretRef: typeof input.appSecretRef === 'string' && SECRET_REF.test(input.appSecretRef) ? input.appSecretRef : 'DSH_FEISHU_APP_SECRET',
     domain: input.domain === 'lark' ? 'lark' : 'feishu',
     allowedOpenIds: (Array.isArray(input.allowedOpenIds) ? input.allowedOpenIds : []).filter(id => typeof id === 'string' && id.trim()).map(id => id.trim()),
+    bootstrapBound: input.bootstrapBound === true,
+    lastUserBinding: {
+      scanId: typeof input.lastUserBinding?.scanId === 'string' ? input.lastUserBinding.scanId : '',
+      openId: validOpenId(input.lastUserBinding?.openId) ? input.lastUserBinding.openId : '',
+    },
     allowedChatIds: (Array.isArray(input.allowedChatIds) ? input.allowedChatIds : []).filter(id => typeof id === 'string' && id.trim()).map(id => id.trim()),
     workspaceRoots: roots.length > 0 ? roots : input.allowHome === true ? [homedir()] : [],
     defaultPermissionMode: typeof input.defaultPermissionMode === 'string' ? input.defaultPermissionMode.trim() : '',
@@ -212,6 +237,7 @@ async function start(ctx, config) {
     permissions: () => permissionCatalog(ctx),
     connection: () => null,
     applyPatch,
+    bootstrapOpenId,
     storeSecret,
   }
 
@@ -232,6 +258,34 @@ async function start(ctx, config) {
     }
   }
 
+  /** Atomically claim the empty user allowlist for the first private-chat binder. */
+  async function bootstrapOpenId(openId) {
+    if (!validOpenId(openId)) throw new Error('飞书 open_id 格式无效。')
+    const editor = ctx.get('configEditor')
+    if (!editor || !ctx.fiber?.entry) throw new Error('DSH 配置编辑器不可用，请在插件设置中手动填写白名单。')
+    let outcome = 'already-configured'
+    let next
+    await editor.edit(ctx.fiber.entry, (current = {}) => {
+      const normalized = normalize(current)
+      if (normalized.bootstrapBound || normalized.allowedOpenIds.length > 0) {
+        next = normalized
+        return current
+      }
+      outcome = 'bound'
+      next = normalize({ ...current, allowedOpenIds: [openId], bootstrapBound: true })
+      return { ...current, allowedOpenIds: [openId], bootstrapBound: true }
+    })
+    return {
+      outcome,
+      enabled: next.enabled,
+      autoReload: outcome === 'bound',
+      restartRequired: false,
+      previousInstanceId: instanceId,
+      revision: configRevision(next),
+      changed: outcome === 'bound' && configRevision(next) !== configRevision(config),
+    }
+  }
+
   /**
    * Stored as a DSH credential *reference* (the same space the transport resolves
    * at every send), never in config, logs or the settings page. `set` is the only
@@ -244,6 +298,43 @@ async function start(ctx, config) {
       throw new Error(`当前 DSH 部署的凭据存储为只读，请改为设置环境变量 ${ref} 后重启。`)
     }
     await ctx.credentials.set(ref, value)
+  }
+
+  /** Add a scanned user only to the captured app, merging the editor's current config. */
+  setup.onUserBound = async (result, target) => {
+    if (result?.client_id !== target.appId) throw new UserBindingError('app-mismatch')
+    const openId = result?.user_info?.open_id
+    if (!validOpenId(openId)) throw new UserBindingError('invalid-user')
+    const brand = result?.user_info?.tenant_brand
+    // The SDK's brand is optional; a supplied value must agree with the fixed
+    // App ID and authentication host. Never switch platforms from this flow.
+    if (brand !== undefined && brand !== target.domain) throw new UserBindingError('platform-mismatch')
+    const editor = ctx.get('configEditor')
+    if (!editor || !ctx.fiber?.entry) throw new UserBindingError('unavailable')
+    let next
+    await editor.edit(ctx.fiber.entry, (current = {}) => {
+      if (!target.isActive()) throw new UserBindingError('inactive')
+      const live = normalize(current)
+      if (live.appId !== target.appId || live.domain !== target.domain ||
+          live.appSecretRef !== target.appSecretRef || (live.credentialRevision ?? '') !== target.credentialRevision) {
+        throw new UserBindingError('app-changed')
+      }
+      const users = [...new Set(live.allowedOpenIds)]
+      if (!users.includes(openId)) {
+        if (users.length >= 100) throw new UserBindingError('allowlist-full')
+        users.push(openId)
+      }
+      const patch = { allowedOpenIds: users, bootstrapBound: true,
+        lastUserBinding: { scanId: target.sessionId, openId } }
+      next = normalize({ ...current, ...patch })
+      target.commit()
+      return { ...current, ...patch }
+    })
+    ctx.logger.info('飞书扫码用户授权已保存，配置已提交自动重载。')
+    return {
+      autoReload: true, restartRequired: false, previousInstanceId: instanceId,
+      revision: configRevision(next), changed: configRevision(next) !== configRevision(config),
+    }
   }
 
   setup.onBound = async (result, { domain = config.domain } = {}) => {
@@ -310,7 +401,7 @@ async function start(ctx, config) {
   }
 
   try {
-    projection = await ctx.sessionProjections.register(projectionDefinition)
+    projection = await resolveProjectionRegistration(ctx.sessionProjections, ctx.sessionProjections.register(projectionDefinition))
     if (stopped) return
     transport = new FeishuTransport(config, ctx.credentials, ctx.logger)
     bridge = new FeishuBridge(ctx, config, domain, transport, Date.now, projection, bridgeEnv)

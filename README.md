@@ -8,8 +8,8 @@
 
 选会话、发任务、确认权限、收取结果，让本机 AI 工作流随身可用。
 
-[![DSH](https://img.shields.io/badge/DSH-0.2.2--rc.5%20%E2%80%93%20%3C0.3.0-238DAD)](https://github.com/deepseek-ai/deepseek-harness)
-[![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A522-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
+[![DSH](https://img.shields.io/badge/DSH-0.2.2--rc.5%20%E2%80%93%20%3C0.3.0-0-238DAD)](https://github.com/deepseek-ai/deepseek-harness)
+[![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A524.9-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
 [![Feishu / Lark](https://img.shields.io/badge/Feishu%20%2F%20Lark-WebSocket-31B9AD)](https://open.feishu.cn/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
@@ -54,8 +54,8 @@ flowchart LR
 
 ### 1. 准备环境并安装
 
-- **DSH**：`>=0.2.2-rc.5 <0.3.0`，使用 Web GUI。
-- **Node.js**：22 或更新版本。
+- **DSH**：`>=0.2.2-rc.5 <0.3.0-0`，使用 Web GUI。
+- **Node.js**：24.9 或更新版本。
 - **飞书 / Lark**：能够创建或管理企业自建应用的账号。
 
 ```sh
@@ -80,7 +80,7 @@ npm ci --ignore-scripts
 
 目录必须存在，支持绝对路径和 `~/`；不能授权根目录或整个用户主目录。配置保存会自动重载插件，页面会回读确认；显示“生效待验证”时，可点击“重试”重新核对。
 
-手动绑定的用户先私聊机器人发送 `/dsh whoami`，将返回的 `open_id` 加入用户白名单后保存。群聊还需配置聊天白名单，见[权限与同步范围](#权限与同步范围)。
+手动配置已有应用时，保存凭据后，在 **授权与工作目录 → 扫码授权自己** 中生成二维码，用有权管理该应用的飞书 / Lark 账号确认。插件会核对当前 App ID，将扫码者自动加入用户白名单，并在重载后回读确认；无需复制 open_id，也不会替换本机已保存的应用凭据。飞书仍需完成应用授权确认；不具备应用管理权限时，可发送 `/dsh whoami` 查询标识后手动添加。首次私聊也可用 `/dsh whoami bind` 绑定空白名单。群聊及已限定的私聊仍需配置聊天白名单，见[权限与同步范围](#权限与同步范围)。
 
 ### 4. 发出第一条任务
 
@@ -108,7 +108,7 @@ npm ci --ignore-scripts
 | 事件订阅 | **使用长连接接收事件**：`im.message.receive_v1`、`application.bot.menu_v6` |
 | 卡片回调 | **使用长连接**：`card.action.trigger`，注意使用新版名称 |
 
-在插件配置页的 **手动填写** 中保存 App ID 与 App Secret，再开启连接。无需填写回调 URL、Verification Token 或 Encrypt Key。发布应用版本、设置可用范围后，使用 `/dsh whoami` 获取自己的标识并配置白名单。
+在插件配置页的 **手动填写** 中保存 App ID 与 App Secret，再点击第二步的 **扫码授权自己**，自动加入用户白名单。二维码只针对当前已保存应用；扫码确认的应用不符或缺少有效用户身份时，不会修改本机授权。此流程使用飞书的应用授权确认页，请核对目标应用；无需填写回调 URL、Verification Token 或 Encrypt Key。发布应用版本并设置包含自己的可用范围后即可使用，聊天和工作目录仍按原有授权限制执行。
 
 需要私聊底部的原生命令菜单时，点击 **安装或更新飞书命令菜单**，确认开放平台中的订阅并发布版本。此操作会替换该应用原有机器人菜单。旧应用升级本地代码后，也需要补齐上述事件和卡片回调。
 

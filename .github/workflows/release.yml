@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing release tag to package (for example, v0.2.2)
+        description: Existing release tag to package (for example, v0.3.0)
         required: true
         type: string
 
@@ -125,7 +125,6 @@ jobs:
         run: |
           if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json id > /dev/null 2>&1; then
             gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --title "$RELEASE_TAG" --notes-file "$NOTES_FILE"
-            gh release delete-asset "$RELEASE_TAG" dsh-feishu-bot-0.2.2.tgz --repo "$GITHUB_REPOSITORY" --yes || true
             gh release upload "$RELEASE_TAG" "$PACK_FILE" "$CHECKSUM_FILE" --repo "$GITHUB_REPOSITORY" --clobber
           else
             gh release create "$RELEASE_TAG" "$PACK_FILE" "$CHECKSUM_FILE" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$RELEASE_TAG" --notes-file "$NOTES_FILE"

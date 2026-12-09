@@ -111,6 +111,7 @@ async function fixture(t) {
   }
   const sent = []
   const updates = []
+  const recalls = []
   const transport = {
     status: () => 'connected',
     update: async (record, messageId) => {
@@ -122,10 +123,11 @@ async function fixture(t) {
       sent.push({ ...record, uuid, messageId })
       return messageId
     },
+    recall: async messageId => { recalls.push(messageId); return { messageId } },
   }
   const domain = memoryDomain()
-  const makeBridge = () => {
-    const bridge = new FeishuBridge(ctx, config, domain, transport, () => now)
+  const makeBridge = (env = {}) => {
+    const bridge = new FeishuBridge(ctx, config, domain, transport, () => now, undefined, env)
     bridge.wake = () => {} // Deterministic test driving without timers or network.
     t.after(() => bridge.close())
     return bridge
@@ -140,7 +142,7 @@ async function fixture(t) {
     }
   }
   const send = async (text, options) => { await bridge.accept(event(text, options)); await bridge.drain() }
-  return { root, project, config, ctx, domain, bridge, transport, sent, updates, prompts, creates, createRequests, workspaces, workspaceRegistry, sessions, makeBridge, event, send,
+  return { root, project, config, ctx, domain, bridge, transport, sent, updates, recalls, prompts, creates, createRequests, workspaces, workspaceRegistry, sessions, makeBridge, event, send,
     advance: ms => { now += ms }, now: () => now }
 }
 
@@ -279,10 +281,49 @@ test('authorization, freshness, bot loop prevention and explicit group commands'
   assert.equal(incomingMessage(f.event('ambient', { chat_id: 'oc_group', chat_type: 'group' }), f.config, f.now()), null)
   assert.ok(incomingMessage(f.event('@_user_1 /dsh ask task', { chat_id: 'oc_group', chat_type: 'group', mentions: [{ key: '@_user_1' }] }), f.config, f.now()))
   const stranger = f.event('/dsh whoami')
-  stranger.sender.sender_id.open_id = 'ou_stranger'
+  stranger.sender.sender_id.open_id = 'ou_abcd1234'
   await f.bridge.accept(stranger)
   await f.bridge.drain()
-  assert.match(f.sent.at(-1).text, /ou_stranger/)
+  assert.match(f.sent.at(-1).text, /ou_abcd1234/)
+  assert.equal(f.prompts.length, 0)
+})
+
+test('whoami bind bootstraps only an empty private allowlist and never claims success for groups', async t => {
+  const f = await fixture(t)
+  const calls = []
+  f.bridge.env.bootstrapOpenId = async openId => {
+    calls.push(openId)
+    return { outcome: 'bound' }
+  }
+  const stranger = f.event('/dsh whoami bind')
+  stranger.sender.sender_id.open_id = 'ou_abcd1234'
+  await f.bridge.accept(stranger)
+  await f.bridge.drain()
+  assert.deepEqual(calls, ['ou_abcd1234'])
+  assert.match(f.sent.at(-1).text, /已提交当前用户绑定/)
+  assert.equal(f.prompts.length, 0)
+
+  const group = f.event('/dsh whoami bind', { chat_id: 'oc_group', chat_type: 'group' })
+  group.sender.sender_id.open_id = 'ou_other'
+  await f.bridge.accept(group)
+  await f.bridge.drain()
+  assert.deepEqual(calls, ['ou_abcd1234'])
+  assert.match(f.sent.at(-1).text, /仅支持私聊/)
+})
+
+test('whoami bind reports an existing bootstrap claim without changing it', async t => {
+  const f = await fixture(t)
+  const calls = []
+  f.bridge.env.bootstrapOpenId = async openId => {
+    calls.push(openId)
+    return { outcome: 'already-configured' }
+  }
+  const stranger = f.event('/dsh whoami bind')
+  stranger.sender.sender_id.open_id = 'ou_abcd1234'
+  await f.bridge.accept(stranger)
+  await f.bridge.drain()
+  assert.deepEqual(calls, ['ou_abcd1234'])
+  assert.match(f.sent.at(-1).text, /未自动修改/)
   assert.equal(f.prompts.length, 0)
 })
 
@@ -756,15 +797,14 @@ test('notification policies are scoped and persist; delivered task cards keep up
   assert.equal(f.sent.filter(record => record.notification).length, 1)
   const taskCard = f.sent.find(record => record.notification)
   await f.bridge.completed({ ...snapshot, seq: 21 })
-  const pending = [...f.domain.table('outbox').entries()].map(([, row]) => row).find(row => row.notification && row.status === 'pending')
-  assert.equal(pending.notification, true)
-  assert.equal(pending.messageId, taskCard.messageId)
-  await f.send('/dsh notify off')
-  const updated = f.domain.table('outbox').get(pending.id)
-  assert.equal(updated.status, 'sent')
-  assert.equal(updated.messageId, taskCard.messageId)
-  assert.equal(f.updates.at(-1).messageId, taskCard.messageId)
-  assert.equal(f.sent.filter(record => record.notification).length, 1)
+  await f.bridge.drain()
+  const completion = f.sent.findLast(record => record.notification)
+  const active = tableValues(f.domain.table('outbox')).find(row => row.id === taskCard.id)
+  assert.ok(completion)
+  assert.notEqual(completion.messageId, taskCard.messageId)
+  assert.equal(active.status, 'sent')
+  assert.equal(f.recalls.length, 0, 'a terminal notification without an active progress card needs no recall')
+  assert.equal(f.sent.filter(record => record.notification).length, 2)
 })
 
 test('result-free notices and revoked authorization do not leak task text', async t => {
@@ -1103,6 +1143,70 @@ test('native menu first contact routes by open_id then preserves numbered choice
   await restarted.accept(f.event('continue the completed alpha', { parent_id: notice.messageId }))
   await restarted.drain()
   assert.equal(f.prompts.at(-1).sessionId, 'session-alpha')
+})
+
+test('the settings shortcut returns safe editable settings without exposing credentials', async t => {
+  const f = await fixture(t)
+  f.config.includeResult = true
+  f.config.includeArtifacts = false
+  f.config.defaultNotify = 'all'
+  f.config.defaultPermissionMode = 'workspace-write'
+  await f.send('设置')
+  const panel = f.sent.at(-1)
+  assert.match(panel.card.header.title.content, /设置/)
+  assert.match(panel.text, /回答摘要：开/)
+  assert.match(panel.text, /新会话权限：workspace-write/)
+  assert.doesNotMatch(JSON.stringify(panel.card), /App Secret|appSecret|allowedOpenIds/)
+  assert.ok(Object.values(panel.actions).some(action => action.name === 'settings-result'))
+  assert.ok(Object.values(panel.actions).some(action => action.name === 'settings-notify'))
+})
+
+test('settings card actions persist safe global changes and return the updated panel', async t => {
+  const f = await fixture(t)
+  f.config.includeResult = true
+  f.config.defaultNotify = 'all'
+  f.bridge.env.applyPatch = async patch => { Object.assign(f.config, patch); return { changed: true } }
+  const panel = await f.send('设置').then(() => f.sent.at(-1))
+  const click = async predicate => {
+    const result = await f.bridge.acceptCard(cardEvent(f, panel, predicate, `settings-${Math.random()}`))
+    assert.equal(result.toast.type, 'success')
+    await f.bridge.drain()
+  }
+  await click(action => action.name === 'settings-result')
+  assert.equal(f.config.includeResult, false)
+  const notificationPanel = await f.send('设置').then(() => f.sent.at(-1))
+  await f.bridge.acceptCard(cardEvent(f, notificationPanel, action => action.name === 'settings-notify', 'settings-open-notify'))
+  await f.bridge.drain()
+  const choices = f.sent.at(-1)
+  await f.bridge.acceptCard(cardEvent(f, choices, action => action.name === 'settings-notify' && action.argument === 'off', 'settings-off'))
+  await f.bridge.drain()
+  assert.equal(f.config.defaultNotify, 'off')
+})
+
+test('the full menu command returns every command as card buttons without changing the native node budget', async t => {
+  const f = await fixture(t)
+  await f.bridge.acceptMenu(menuEvent(f, 'dsh_full_menu'))
+  await f.bridge.drain()
+  const card = f.updates.at(-1)?.card ?? f.sent.at(-1).card
+  assert.match(card.header.title.content, /完整菜单/)
+  const labels = card.body.elements.flatMap(element => element.columns ?? []).flatMap(column => column.elements ?? [])
+    .map(column => column.text?.content).filter(Boolean)
+  assert.ok(labels.includes('列出会话'))
+  assert.ok(labels.includes('新建对话'))
+  assert.ok(labels.includes('权限模式'))
+  assert.ok(labels.includes('关闭通知'))
+  assert.ok(labels.length >= 10)
+  assert.equal(f.creates.length, 0)
+})
+
+test('the new conversation menu opens the allowed directory picker without creating a session immediately', async t => {
+  const f = await fixture(t)
+  await f.bridge.acceptMenu(menuEvent(f, 'dsh_new'))
+  await f.bridge.drain()
+  assert.match(f.sent.at(-1).text, /可选工作目录/)
+  assert.equal(f.creates.length, 0)
+  assert.match(f.sent.at(-1).card.header.title.content, /选择工作目录/)
+  assert.match(JSON.stringify(f.sent.at(-1).card), /新建 ·/)
 })
 
 test('menu events with an unknown allowlisted chat expose only identity guidance until the real chat is allowed', async t => {
@@ -1461,6 +1565,29 @@ test('only task text, ask, reply and quoted answers submit model work after syst
   ])
 })
 
+test('selected session exposes concise history tasks and opens the existing full result flow', async t => {
+  const f = await fixture(t)
+  await f.send('/dsh use session-alpha')
+  await f.send('/dsh notify all')
+  await f.bridge.completed({ sessionId: 'session-alpha', cwd: f.project, seq: 300, turn: 1, reason: 'completed', userText: 'first task ' + 'x'.repeat(200), text: 'first concise answer' })
+  await f.bridge.completed({ sessionId: 'session-alpha', cwd: f.project, seq: 301, turn: 2, reason: 'error', userText: 'second task', text: 'second failure details' })
+  await f.bridge.drain()
+  await f.send('/dsh use session-alpha')
+  const selected = f.sent.at(-1)
+  assert.ok(Object.values(selected.actions).some(action => action.name === 'history' && action.sessionId === 'session-alpha'))
+  const historyAction = cardEvent(f, selected, action => action.name === 'history' && action.sessionId === 'session-alpha', 'open-history')
+  assert.equal((await f.bridge.acceptCard(historyAction)).toast.type, 'success')
+  await f.bridge.drain()
+  const history = f.updates.at(-1) ?? f.sent.at(-1)
+  assert.match(history.card.header.title.content, /历史任务/)
+  assert.match(history.text, /第 1 轮.*已完成/)
+  assert.doesNotMatch(history.text, /x{100}/)
+  const resultAction = cardEvent(f, history, action => action.name === 'result' && action.argument, 'open-result')
+  assert.equal((await f.bridge.acceptCard(resultAction)).toast.type, 'success')
+  await f.bridge.drain()
+  assert.match((f.updates.at(-1) ?? f.sent.at(-1)).card.header.title.content, /完整回答/)
+})
+
 test('button-only session choice uses exact ids even after ordinal lists change', async t => {
   const f = await fixture(t)
   await f.send('菜单')
@@ -1481,7 +1608,7 @@ test('button-only session choice uses exact ids even after ordinal lists change'
 test('selected chats stay menu-free and the native menu still switches conversations', async t => {
   const f = await fixture(t)
   const noMenu = record => {
-    assert.ok(Object.values(record.actions).every(action => ['stop', 'queue', 'result', 'result-download'].includes(action.name)))
+    assert.ok(Object.values(record.actions).every(action => ['stop', 'queue', 'result', 'result-download', 'history'].includes(action.name)))
     const buttons = record.card.body.elements.filter(element => element.tag === 'column_set').flatMap(element => element.columns).flatMap(column => column.elements)
     assert.ok(buttons.every(button => !['切换对话', '新建对话', '通知设置'].includes(button.text?.content)))
   }
@@ -1615,19 +1742,19 @@ test('task cards show the session title before the latest task and refresh on la
   await f.bridge.drain()
   await f.bridge.progress(progressEvent(f, 'turn/start', 5, { turn: 2 }))
   const secondTurnStart = f.domain.table('outbox').get(receipt.id).live
-  assert.equal(secondTurnStart.turn, 2)
-  assert.equal(secondTurnStart.seq, 5)
+  assert.equal(secondTurnStart?.turn, 1)
+  assert.ok(f.sent.findLast(record => record.notification)?.live?.turn === 1)
+  assert.equal(tableValues(f.domain.table('outbox')).some(row => row.live?.turn === 2 && row.status === 'sent'), false)
+  assert.equal(secondTurnStart.seq, 4)
   await f.bridge.progress(progressEvent(f, 'user/message', 6, { turn: 2, userText: '第二轮的新问题' }))
-  const secondUserMessage = f.domain.table('outbox').get(receipt.id).live
-  assert.equal(secondUserMessage.seq, 6)
-  assert.equal(secondUserMessage.title, '第二轮的新问题')
+  await f.bridge.drain()
+  const secondUserMessage = tableValues(f.domain.table('outbox')).find(row => row.live?.turn === 2)
+  assert.equal(secondUserMessage?.live.seq, 6)
+  assert.equal(secondUserMessage?.live.title, '第二轮的新问题')
   f.advance(1600); await f.bridge.drain()
-  const nextTurn = f.updates.at(-1)
-  assert.equal(nextTurn.messageId, receipt.messageId)
+  const nextTurn = f.updates.findLast(row => row.live?.turn === 2) ?? f.sent.findLast(row => row.live?.turn === 2)
   assert.equal(nextTurn.live.title, '第二轮的新问题')
   assert.equal(nextTurn.live.sessionTitle, 'Title session-alpha')
-  assert.equal(f.domain.table('outbox').get(receipt.id).live.title, '第二轮的新问题')
-  assert.equal(f.domain.table('outbox').get(receipt.id).live.result, undefined)
   assert.equal(f.domain.table('completions').get(stableUuid('completion:session-alpha:4')).text, '旧轮结果')
 })
 
@@ -1742,14 +1869,16 @@ test('task lifecycle edits one card, keeps approval while tools finish, and reus
   await f.bridge.progress(progressEvent(f, 'approval/decided', 5, { approvalId: 'approval_1' }))
   await f.bridge.completed({ ...progressEvent(f, 'turn/end', 6), reason: 'completed', text: '第一轮结果' })
   await f.bridge.drain()
-  const completed = f.updates.at(-1)
+  const completed = f.sent.findLast(record => record.notification)
   assert.equal(completed.live.phase, 'completed')
   assert.match(JSON.stringify(completed.card), /第一轮结果/)
+  assert.equal(f.domain.table('outbox').get(initial.id).status, 'recalled')
   await f.bridge.progress(progressEvent(f, 'turn/start', 7, { turn: 2 }))
   await f.bridge.drain()
-  assert.equal(f.sent.length, originalCount)
-  assert.equal(f.updates.at(-1).messageId, initial.messageId)
-  assert.equal(f.domain.table('outbox').get(completed.id).live.result, undefined)
+  assert.equal(f.sent.length, originalCount + 2)
+  assert.notEqual(f.sent.findLast(record => record.notification).messageId, initial.messageId)
+  assert.equal(f.domain.table('outbox').get(initial.id).status, 'recalled')
+  assert.equal(f.domain.table('outbox').get(completed.id).live.result, '第一轮结果')
   assert.equal(f.domain.table('completions').get(stableUuid('completion:session-alpha:6')).text, '第一轮结果')
 })
 
@@ -1805,24 +1934,25 @@ test('task errors retain their own receipt and new messages receive a new quoted
   await f.bridge.progress(progressEvent(f, 'turn/start', 1, { userText: 'first task' }))
   await f.bridge.completed({ ...progressEvent(f, 'turn/end', 2), reason: 'error', text: '' })
   await f.bridge.drain()
-  assert.equal(f.sent.length, sentCount)
-  assert.equal(f.updates.at(-1).messageId, card.messageId)
-  assert.equal(f.updates.at(-1).live.phase, 'error')
-  assert.match(f.updates.at(-1).card.header.title.content, /任务出错/)
+  assert.equal(f.sent.length, sentCount + 1)
+  assert.notEqual(f.sent.findLast(record => record.notification).messageId, card.messageId)
+  assert.equal(f.domain.table('outbox').get(card.id).status, 'recalled')
+  assert.equal(f.sent.findLast(record => record.notification).live.phase, 'error')
+  assert.match(f.sent.findLast(record => record.notification).card.header.title.content, /任务出错/)
 
   await f.send('second task')
   const second = f.sent.at(-1)
-  assert.equal(f.sent.length, sentCount + 1)
+  assert.equal(f.sent.length, sentCount + 2)
   assert.notEqual(second.messageId, card.messageId)
   assert.notEqual(second.replyToMessageId, card.replyToMessageId)
   f.bridge.claimed({ sessionId: 'session-alpha', requestId: f.prompts[1].requestId, turn: 2 })
   await f.bridge.progress(progressEvent(f, 'turn/start', 3, { turn: 2, userText: 'second task' }))
   await f.bridge.completed({ ...progressEvent(f, 'turn/end', 4, { turn: 2 }), reason: 'error', text: '' })
   await f.bridge.drain()
-  assert.equal(f.sent.length, sentCount + 1)
-  assert.equal(f.updates.at(-1).messageId, second.messageId)
-  assert.equal(f.updates.at(-1).live.phase, 'error')
-  assert.equal(f.domain.table('outbox').get(card.id).live.phase, 'error')
+  assert.equal(f.sent.length, sentCount + 3)
+  assert.notEqual(f.sent.findLast(record => record.notification).messageId, second.messageId)
+  assert.equal(f.sent.findLast(record => record.notification).live.phase, 'error')
+  assert.equal(f.domain.table('outbox').get(second.id).status, 'recalled')
 })
 
 test('new revision during initial send survives the receipt and is patched without a second create', async t => {
@@ -1994,9 +2124,9 @@ test('outbox scheduling honors card throttle, immediate completion and retry dea
   f.transport.update = update
   f.advance(1); t.mock.timers.tick(1)
   await f.bridge.outFlight
-  assert.equal(f.updates.at(-1).live.phase, 'completed')
-  assert.equal(f.updates.at(-1).messageId, card.messageId)
-  assert.equal(f.domain.table('outbox').get(card.id).status, 'sent')
+  assert.equal(f.sent.findLast(record => record.notification).live.phase, 'completed')
+  assert.notEqual(f.sent.findLast(record => record.notification).messageId, card.messageId)
+  assert.equal(f.domain.table('outbox').get(card.id).status, 'recalled')
 })
 
 test('future retries do not block a ready message behind the fifty-record batch', async t => {
@@ -2095,7 +2225,8 @@ test('quiet running tasks periodically edit the same card without inventing exec
   f.advance(60_000); t.mock.timers.tick(60_000)
   await f.bridge.progressFlight
   await f.bridge.drain()
-  assert.deepEqual(f.domain.table('outbox').get(f.task.id), completed, 'terminal result and elapsed time stay fixed')
+  assert.equal(f.domain.table('outbox').get(f.task.id).status, 'recalled', 'old progress card is recalled after final delivery')
+  assert.equal(f.sent.findLast(record => record.notification).live.phase, 'completed')
 })
 
 test('heartbeat keeps sent task cards current with notifications off but does not refresh queued or old turns', async t => {
@@ -2215,14 +2346,16 @@ test('task progress ignores execution streams and keeps tool state, elapsed time
   assert.deepEqual(stored().live.activeTools, [])
   await f.bridge.completed({ ...progressEvent(f, 'turn/end', 7), reason: 'completed', text: 'Final answer' })
   await f.bridge.drain()
-  const terminal = stored()
+  const terminal = f.sent.findLast(record => record.notification)
   assert.match(terminal.card.body.elements[0].content, /Final answer/)
+  assert.equal(stored().status, 'recalled')
   assert.doesNotMatch(JSON.stringify({ terminal, sent: f.sent, updates: f.updates }), /PRIVATE_EXECUTION_CODE|最近执行输出/)
   assert.equal(terminal.live.outputTail, undefined)
   assert.equal(terminal.live.outputJobs, undefined)
   assert.deepEqual(jobAccess, [])
   f.advance(60_000); await f.bridge.refreshProgress(); await f.bridge.drain()
-  assert.deepEqual(stored(), terminal)
+  assert.equal(stored().status, 'recalled')
+  assert.equal(f.sent.findLast(record => record.notification).live.result, 'Final answer')
 })
 
 const legacyOutput = {
@@ -2243,7 +2376,7 @@ test('new progress and completion clear legacy execution data while honoring ans
     assert.equal(updated.live.outputGap, undefined)
     await f.bridge.completed({ ...progressEvent(f, 'turn/end', 3), reason: 'completed', text: 'NEW_FINAL_ANSWER' })
     await f.bridge.drain()
-    const record = table.get(f.task.id)
+    const record = f.sent.findLast(row => row.notification)
     assert.equal(record.live.phase, 'completed')
     assert.doesNotMatch(JSON.stringify(record), /PERSISTED_PRIVATE_OUTPUT|最近执行输出/)
     assert.equal(JSON.stringify(record).includes('NEW_FINAL_ANSWER'), includeResult)
@@ -2329,7 +2462,7 @@ test('typing is deduplicated and never added to ignored or unauthorized identity
   const input = f.event('/dsh status')
   await Promise.all([f.bridge.accept(input), f.bridge.accept(input)])
   const stranger = f.event('/dsh whoami')
-  stranger.sender.sender_id.open_id = 'ou_stranger'
+  stranger.sender.sender_id.open_id = 'ou_abcd1234'
   await f.bridge.accept(stranger)
   await f.bridge.accept(f.event('stale', { create_time: String(f.now() - 31 * 60_000) }))
   await f.bridge.accept({ ...f.event('bot'), sender: { sender_type: 'app' } })

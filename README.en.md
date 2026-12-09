@@ -8,8 +8,8 @@
 
 Choose a session, send a task, approve an action, and receive the result from your phone.
 
-[![DSH](https://img.shields.io/badge/DSH-0.2.2--rc.5%20%E2%80%93%20%3C0.3.0-238DAD)](https://github.com/deepseek-ai/deepseek-harness)
-[![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A522-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
+[![DSH](https://img.shields.io/badge/DSH-0.2.2--rc.5%20%E2%80%93%20%3C0.3.0-0-238DAD)](https://github.com/deepseek-ai/deepseek-harness)
+[![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A524.9-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
 [![Feishu / Lark](https://img.shields.io/badge/Feishu%20%2F%20Lark-WebSocket-31B9AD)](https://open.feishu.cn/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
@@ -54,8 +54,8 @@ flowchart LR
 
 ### 1. Prepare and install
 
-- **DSH**: `>=0.2.2-rc.5 <0.3.0`, with the Web GUI.
-- **Node.js**: version 22 or later.
+- **DSH**: `>=0.2.2-rc.5 <0.3.0-0`, with the Web GUI.
+- **Node.js**: version 24.9 or later.
 - **Feishu / Lark**: an account that can create or manage an enterprise app.
 
 ```sh
@@ -80,7 +80,7 @@ Select allowed project folders in the settings page, or choose **Select another 
 
 Folders must exist; absolute paths and `~/` are supported. The filesystem root and your entire home directory cannot be authorized. Saving settings automatically reloads the plugin, and the page reads back the new state. If activation is still awaiting verification, use **Retry** to check again.
 
-For manual setup, first send `/dsh whoami` in a private chat with the bot, add the returned `open_id` to the user allowlist, and save. Group chats also require a chat allowlist entry; see [Access and synchronization](#access-and-synchronization).
+For an existing manually configured app, use **Scan to authorize yourself** under **Users and directories** after saving its credentials. The QR targets the saved App ID; the plugin verifies the returned app and user identity, appends the scanner to the user allowlist, and confirms the durable result after reload without replacing the saved secret. If the Feishu authorization page cannot identify a valid user, use `/dsh whoami` and enter the returned `open_id` manually. The one-time `/dsh whoami bind` bootstrap remains available for an empty allowlist. Group chats and configured chat restrictions still require chat allowlist entries; see [Access and synchronization](#access-and-synchronization).
 
 ### 4. Send your first task
 
@@ -108,7 +108,7 @@ Create an **enterprise app** in the [Feishu developer console](https://open.feis
 | Event subscriptions | **Receive events through a persistent connection**: `im.message.receive_v1`, `application.bot.menu_v6` |
 | Card callback | **Persistent connection**: `card.action.trigger`; use this current callback name |
 
-Save the App ID and App Secret under **Manual setup** in the plugin settings, then enable the connection. No callback URL, Verification Token, or Encrypt Key is required. Publish an app version, set its availability scope, and use `/dsh whoami` to configure the allowlist.
+Save the App ID and App Secret under **Manual setup** in the plugin settings, then select **Scan to authorize yourself** in the Users and directories step. The flow is restricted to that saved App ID and does not replace its secret or app configuration. No callback URL, Verification Token, or Encrypt Key is required. Publish an app version, set its availability scope, and keep the chat and folder restrictions configured as needed.
 
 For the native menu at the bottom of private chats, choose the commands in step 4 of plugin settings and select **Save settings**. The preview counts all nodes, including groups, against Feishu's limit of 10; a group with one selected command becomes a top-level item. Then select **Install / update Feishu command menu**, confirm the subscriptions in the developer console, and publish the version. This replaces the app's existing bot menu. Saving alone does not update Feishu. Deselecting all commands, saving, and updating turns off the menu while retaining bot messages and card callbacks. Older configurations keep the current default commands. Menu visibility does not change typed-command permissions. After upgrading a local installation, older apps also need the event subscriptions and card callback above.
 
@@ -121,6 +121,7 @@ Most actions are also available through native menus or card buttons. In a priva
 | Task | Command | Behavior |
 | --- | --- | --- |
 | Identity | `/dsh whoami` | Return the sender's own `open_id` and the current `chat_id` |
+| Bootstrap identity | `/dsh whoami bind` | In a private chat, claim an empty allowlist once; does not authorize group chats |
 | Choose a session | `/dsh sessions [keyword]` → `/dsh use <number-or-ID>` | List and select an existing session |
 | Create a session | `/dsh dirs [path]` → `/dsh new <number-or-path>` | Create and select an empty session in an allowed folder, then send a task |
 | Send a task | Plain text, `/dsh ask <task>`, `/dsh reply <number-or-ID> <task>` | Continue the selected session or send a task to a specified session |

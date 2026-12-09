@@ -63,7 +63,7 @@ test('bot menu fits the API ten-node limit and three-by-five two-level contract'
   }
   const eventKeys = MENU_NODES.filter(node => node.menu_content_type === 2).map(node => node.event_key)
   assert.equal(new Set(eventKeys).size, eventKeys.length)
-  assert.deepEqual(eventKeys.slice().sort(), ['dsh_sessions', 'dsh_status', 'dsh_mode', 'dsh_model', 'dsh_dirs', 'dsh_help', 'dsh_notify'].sort())
+  assert.deepEqual(eventKeys.slice().sort(), ['dsh_sessions', 'dsh_full_menu', 'dsh_settings', 'dsh_new', 'dsh_status', 'dsh_mode', 'dsh_model', 'dsh_dirs'].sort())
   for (const node of MENU_NODES) {
     assert.ok(typeof node.menu_id === 'string' && node.menu_id.length > 0 && node.menu_id.length <= 128)
     assert.ok(Number.isInteger(node.sort) && node.sort >= 0 && node.sort <= 999999)
@@ -80,28 +80,33 @@ test('bot menu fits the API ten-node limit and three-by-five two-level contract'
     }
   }
   assert.deepEqual({ ...MENU_COMMANDS }, {
-    dsh_sessions: '/dsh sessions', dsh_dirs: '/dsh dirs', dsh_status: '/dsh status', dsh_mode: '/dsh mode', dsh_model: '/dsh model', dsh_help: '/dsh help',
+    dsh_sessions: '/dsh sessions', dsh_full_menu: '/dsh menu', dsh_settings: '/dsh settings', dsh_new: '/dsh new', dsh_dirs: '/dsh dirs', dsh_status: '/dsh status', dsh_mode: '/dsh mode', dsh_model: '/dsh model', dsh_help: '/dsh help',
     dsh_notify: '/dsh notifications',
     dsh_notify_watched: '/dsh notify watched', dsh_notify_all: '/dsh notify all', dsh_notify_off: '/dsh notify off',
   })
 })
 
 test('selected menus omit empty groups, promote single commands, and preserve stable event keys', () => {
-  const input = ['dsh_notify_off', 'dsh_help', 'dsh_status']
+  const input = ['dsh_notify_off', 'dsh_help', 'dsh_status', 'dsh_new']
   const before = [...input]
   const menu = botMenuConfiguration(input)
   assert.deepEqual(input, before)
-  assert.deepEqual(menu.bot_menus.map(node => node.event_key), ['dsh_status', 'dsh_help', 'dsh_notify_off'])
-  assert.deepEqual(menu.bot_menus.map(node => node.sort), [1, 2, 3])
-  assert.ok(menu.bot_menus.every(node => node.menu_content_type === 2 && !node.parent_menu_id))
+  assert.deepEqual(menu.bot_menus.filter(node => node.event_key).map(node => node.event_key), ['dsh_new', 'dsh_status', 'dsh_help', 'dsh_notify_off'])
+  assert.deepEqual(menu.bot_menus.filter(node => node.event_key).map(node => node.sort), [1, 2, 2, 3])
+  assert.equal(menu.bot_menus.filter(node => node.menu_content_type === 3).length, 1)
   assert.deepEqual(validateMenuCommands(), DEFAULT_MENU_COMMANDS)
+  assert.equal(MENU_OPTIONS.find(option => option.key === 'dsh_full_menu').default_name, '完整菜单')
+  assert.equal(MENU_OPTIONS.find(option => option.key === 'dsh_full_menu').command, '/dsh menu')
+  assert.equal(MENU_OPTIONS.find(option => option.key === 'dsh_settings').command, '/dsh settings')
+  assert.equal(MENU_OPTIONS.find(option => option.key === 'dsh_new').default_name, '新建对话')
+  assert.equal(MENU_OPTIONS.find(option => option.key === 'dsh_new').command, '/dsh new')
   assert.deepEqual(botMenuConfiguration([]), { bot_menu_enable: false, bot_menu_display_strategy: 1, bot_menus: [] })
 })
 
 test('the ten-node limit counts groups, accepts the exact boundary, and rejects malformed selections', () => {
-  const boundary = [...DEFAULT_MENU_COMMANDS.filter(key => key !== 'dsh_help'), 'dsh_notify_watched', 'dsh_notify_all']
+  const boundary = [...DEFAULT_MENU_COMMANDS.filter(key => key !== 'dsh_full_menu'), 'dsh_notify_watched']
   assert.equal(botMenuConfiguration(boundary).bot_menus.length, 10)
-  assert.throws(() => botMenuConfiguration([...DEFAULT_MENU_COMMANDS, 'dsh_notify_watched']), /11.*10/)
+  assert.throws(() => botMenuConfiguration([...boundary, 'dsh_notify_all']), /12.*10/)
   for (const value of [null, 'dsh_status', {}, [1], [null], Array(1), ['unknown'], ['__proto__'], ['toString'], ['dsh_status', 'dsh_status'], MENU_OPTIONS.map(item => item.key)]) {
     assert.throws(() => botMenuConfiguration(value), MenuConfigurationError, JSON.stringify(value))
   }
@@ -122,7 +127,7 @@ test('every supported selection either satisfies the Feishu topology or rejects 
     assert.equal(menu.bot_menu_enable, selection.length > 0)
     const roots = menu.bot_menus.filter(node => !node.parent_menu_id)
     assert.ok(roots.length <= 3)
-    assert.deepEqual(menu.bot_menus.filter(node => node.menu_content_type === 2).map(node => node.event_key), selection.map(item => item.key))
+    assert.deepEqual(menu.bot_menus.filter(node => node.menu_content_type === 2).map(node => node.event_key).sort(), selection.map(item => item.key).sort())
     for (const root of roots) assert.ok(menu.bot_menus.filter(node => node.parent_menu_id === root.menu_id).length <= 5)
   }
 })
